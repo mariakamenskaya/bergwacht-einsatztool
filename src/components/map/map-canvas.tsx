@@ -60,7 +60,10 @@ const areas = () => ({
   })),
 })
 
-function buildStyle(): StyleSpecification {
+// Sichtbarkeit von Anfang an richtig setzen: sonst liegen bis zum „load“-Ereignis alle Grundkarten
+// übereinander (Luftbild oben) und es werden unnötig Luftbild-Kacheln geladen.
+function buildStyle(theme: "dark" | "light", base: BaseLayer, overlays: Overlays): StyleSpecification {
+  const v = (on: boolean) => ({ visibility: (on ? "visible" : "none") as "visible" | "none" })
   return {
     version: 8,
     sources: {
@@ -88,20 +91,22 @@ function buildStyle(): StyleSpecification {
     },
     layers: [
       { id: "bg", type: "background", paint: { "background-color": "#0a0a0a" } },
-      { id: "base-topo", type: "raster", source: "topo" },
+      { id: "base-topo", type: "raster", source: "topo", layout: v(base === "topo" && theme === "light") },
       {
         id: "base-topo-dark",
         type: "raster",
         source: "topoGray",
+        layout: v(base === "topo" && theme === "dark"),
         // Graustufen-Karte invertiert → ruhige Nachtkarte
         paint: { "raster-brightness-min": 0.84, "raster-brightness-max": 0.1, "raster-contrast": 0.05 },
       },
-      { id: "base-otm", type: "raster", source: "otm" },
-      { id: "base-dop", type: "raster", source: "dop" },
+      { id: "base-otm", type: "raster", source: "otm", layout: v(base === "otm") },
+      { id: "base-dop", type: "raster", source: "dop", layout: v(base === "dop") },
       {
         id: "hillshade",
         type: "hillshade",
         source: "hill",
+        layout: v(overlays.hillshade),
         paint: { "hillshade-exaggeration": 0.45, "hillshade-shadow-color": "#1c2430", "hillshade-highlight-color": "#ffffff" },
       },
       // Von der Polizei bereits abgesucht
@@ -229,7 +234,7 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
   useEffect(() => {
     const map = new maplibregl.Map({
       container: hostRef.current!,
-      style: buildStyle(),
+      style: buildStyle(theme, base, overlays),
       // Start wie im Entwurf: Draufsicht, Norden oben. Ausschnitt: Blaueishütte bis Hbf, Südspitze bis Bischofswiesen
       center: [12.94, 47.585],
       zoom: 12,
@@ -243,15 +248,16 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
     })
     mapRef.current = map
     if (import.meta.env.DEV) Object.assign(window, { __map: map })
+    // Ausschnitt sofort setzen, nicht erst nach „load“ (das kann bei langsamen Kacheln Sekunden dauern)
+    map.setPadding(padding)
+    map.fitBounds(
+      [
+        [12.858, 47.538],
+        [13.012, 47.632],
+      ],
+      { padding: 24, duration: 0 },
+    )
     map.on("load", () => {
-      map.setPadding(padding)
-      map.fitBounds(
-        [
-          [12.858, 47.538],
-          [13.012, 47.632],
-        ],
-        { padding: 24, duration: 0 },
-      )
       map.setTerrain({ source: "dem", exaggeration: 1.2 })
       map.setSky({ "sky-color": "#0a0a0a", "horizon-color": "#1c1d20", "fog-color": "#0a0a0a", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.2 })
       setLoaded(true)
