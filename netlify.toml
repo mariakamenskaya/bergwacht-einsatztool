@@ -1,0 +1,8 @@
+# Netlify baut bei jedem Push auf main automatisch neu
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Vite 8 braucht Node 20.19+ bzw. 22.12+
+  NODE_VERSION = "22"

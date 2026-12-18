@@ -1,0 +1,20 @@
+{
+  "center": {
+    "lat": 47.5665,
+    "lon": 12.9235
+  },
+  "sizeMeters": 8800,
+  "grid": 512,
+  "minElevation": 582,
+  "maxElevation": 2653,
+  "bbox3857": {
+    "minX": 1432116.3513071842,
+    "minY": 6028515.429531352,
+    "maxX": 1445158.5272265582,
+    "maxY": 6041557.605450726
+  },
+  "sources": {
+    "elevation": "AWS Terrain Tiles (Terrarium), Mapzen/Joerd – z14",
+    "imagery": "Bayerische Vermessungsverwaltung – DOP40, CC BY 4.0"
+  }
+}

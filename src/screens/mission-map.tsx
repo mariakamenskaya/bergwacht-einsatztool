@@ -1,0 +1,723 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useTheme } from "next-themes"
+import { Minus, Phone, Plus, RotateCcw, RotateCw, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Switch } from "@/components/ui/switch"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { EditIcon, LayersIcon, LocationIcon, SearchIcon } from "@/components/icons"
+import {
+  MapCanvas,
+  type BaseLayer,
+  type MapHandle,
+  type Overlays,
+  type Pin,
+  type ReachOverlay,
+} from "@/components/map/map-canvas"
+import { MissionPanel, type AlarmStatus, type PanelTab } from "@/screens/mission-panel"
+import { AlarmForcesCard } from "@/screens/alarm-forces-card"
+import { HUT_INFO, HUTS, PLACES, RESCUERS, SEARCHED_AREAS, START, START_INFO, type Hut, type HutStatus } from "@/data/mission"
+import type { DayEvent } from "@/data/mock"
+import { describe, fmtLatLon, fmtUtm, parseCoordinate, type LngLat } from "@/lib/geo"
+import { computeReach, elevationAt, renderReach } from "@/lib/reach"
+import { cn } from "@/lib/utils"
+
+type Tool = null | "pin" | "reach"
+type Info = { kind: "start" } | { kind: "hut"; name: string } | { kind: "area"; id: string }
+type Props = { openedAt: string; events: DayEvent[]; onLog: (text: string) => void }
+
+const BANDS = [5, 15, 30, 60]
+const PADDING = { left: 412, top: 40, right: 40, bottom: 40 }
+
+export function MissionMap({ openedAt, events, onLog }: Props) {
+  const { resolvedTheme } = useTheme()
+  const theme = resolvedTheme === "light" ? "light" : "dark"
+  const mapRef = useRef<MapHandle>(null)
+
+  const [base, setBase] = useState<BaseLayer>("topo")
+  const [overlays, setOverlays] = useState<Overlays>({ hillshade: true, route: true, huts: true, terrain: true })
+  const [huts, setHuts] = useState<Hut[]>(HUTS)
+  const [pins, setPins] = useState<Pin[]>([])
+  const [tool, setTool] = useState<Tool>(null)
+  const [selected, setSelected] = useState<LngLat | null>(null)
+  const [view, setView] = useState({ bearing: 0, pitch: 0 })
+  const [info, setInfo] = useState<Info | null>(null)
+  const [panelTab, setPanelTab] = useState<PanelTab>("lage")
+  const [alarmCard, setAlarmCard] = useState(false)
+  const [alarmed, setAlarmed] = useState<Record<string, AlarmStatus>>({})
+  const timers = useRef<number[]>([])
+  useEffect(() => () => timers.current.forEach(clearTimeout), [])
+
+  // Alarmierung: Rückmeldung „Komme“ trifft nach einigen Sekunden ein (simuliert)
+  const alarm = (name: string) => {
+    setAlarmed((a) => ({ ...a, [name]: "alarmiert" }))
+    onLog(`Alarmiert: ${name}`)
+    const i = RESCUERS.findIndex((r) => r.name === name)
+    const delay = 3000 + ((i * 2371) % 7000)
+    timers.current.push(
+      window.setTimeout(() => {
+        setAlarmed((a) => ({ ...a, [name]: "komme" }))
+        onLog(`Rückmeldung: ${name} kommt`)
+      }, delay),
+    )
+  }
+
+  const [reachOpt, setReachOpt] = useState({ minutes: 30, night: true })
+  const [reach, setReach] = useState<(ReachOverlay & { minutes: number; night: boolean; areaKm2: number; label: string }) | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  // Esc beendet das aktive Werkzeug
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTool(null)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
+  const runReach = async (p: LngLat, opt = reachOpt) => {
+    setBusy(true)
+    const r = await computeReach(p, { minutes: opt.minutes, night: opt.night })
+    setBusy(false)
+    if (!r) {
+      onLog("Erreichbarkeit: Punkt liegt außerhalb des Geländemodells")
+      return
+    }
+    const bands = BANDS.filter((b) => b <= opt.minutes)
+    const url = renderReach(r, bands, [245, 158, 11])
+    const label = describe(p, PLACES)
+    setReach({ url, corners: r.corners, origin: p, minutes: opt.minutes, night: opt.night, areaKm2: r.areaKm2, label })
+  }
+
+  const onMapClick = (p: LngLat, area?: string) => {
+    if (!tool && area) {
+      setInfo({ kind: "area", id: area })
+      setSelected(null)
+      return
+    }
+    setInfo(null)
+    if (tool === "pin") {
+      const id = (pins.at(-1)?.id ?? 0) + 1
+      const pin = { id, label: `Hinweis ${id}`, lngLat: p }
+      setPins((x) => [...x, pin])
+      onLog(`Hinweis ${id} gesetzt: ${describe(p, PLACES)}`)
+      setTool(null)
+      setSelected(p)
+      return
+    }
+    if (tool === "reach") {
+      setSelected(p)
+      runReach(p)
+      setTool(null)
+      return
+    }
+    setSelected(p)
+  }
+
+  const setHutStatus = (name: string, status: HutStatus) => {
+    setHuts((hs) => hs.map((h) => (h.name === name ? { ...h, status } : h)))
+    onLog(`${name}: ${status === "offen" ? "wieder offen" : status === "erreicht" ? "erreicht, kein Hinweis" : "Hinweis eingegangen"}`)
+  }
+
+  const focus = (name: string) => {
+    const p = PLACES.find((x) => x.name === name)
+    if (p) {
+      mapRef.current?.flyTo(p.lngLat)
+      setSelected(p.lngLat)
+    }
+  }
+
+  return (
+    <div className="relative h-[calc(100vh-56px)] min-h-[760px] overflow-hidden bg-background">
+      <MapCanvas
+        ref={mapRef}
+        theme={theme}
+        base={base}
+        overlays={overlays}
+        huts={huts}
+        pins={pins}
+        selected={selected}
+        reach={reach}
+        crosshair={tool !== null}
+        padding={PADDING}
+        onMapClick={onMapClick}
+        onStartClick={() => (setInfo({ kind: "start" }), setSelected(null))}
+        onHutClick={(name) => (setInfo({ kind: "hut", name }), setSelected(null))}
+        onView={setView}
+      />
+
+      {/* Suche (oben links) */}
+      <div className="absolute top-2 left-2 z-30 w-[407px]">
+        <SearchDock
+          onPick={(p, label) => {
+            mapRef.current?.flyTo(p)
+            setSelected(p)
+            if (label) onLog(label)
+          }}
+        />
+      </div>
+
+      {/* Einsatzfenster */}
+      <div className="absolute top-[88px] bottom-4 left-4 z-10 flex w-[380px] flex-col">
+        <MissionPanel
+          openedAt={openedAt}
+          tab={panelTab}
+          onTab={setPanelTab}
+          alarmed={alarmed}
+          onAlarmForces={() => {
+            setAlarmCard(true)
+            setPanelTab("kraefte")
+          }}
+          huts={huts}
+          pins={pins}
+          events={events}
+          onHutStatus={setHutStatus}
+          onFocus={focus}
+          onFocusPin={(p) => {
+            mapRef.current?.flyTo(p.lngLat)
+            setSelected(p.lngLat)
+          }}
+        />
+      </div>
+
+      {/* Einsatzkräfte alarmieren – rechts neben dem Einsatzfenster */}
+      {alarmCard && (
+        <div className="absolute top-[88px] left-[412px] z-20">
+          <AlarmForcesCard alarmed={alarmed} onAlarm={alarm} onClose={() => setAlarmCard(false)} />
+        </div>
+      )}
+
+      {/* Werkzeuge (oben rechts) */}
+      <div className="absolute top-2 right-2 z-10 flex gap-4 rounded-[19px] border border-border bg-card/95 p-4 shadow-lg backdrop-blur">
+        <ToolMenu
+          tool={tool}
+          setTool={setTool}
+          reachOpt={reachOpt}
+          setReachOpt={setReachOpt}
+        />
+        <LayerMenu base={base} setBase={setBase} overlays={overlays} setOverlays={setOverlays} />
+      </div>
+
+      {/* Hinweis zum aktiven Werkzeug */}
+      {tool && (
+        <div className="absolute top-4 left-[calc(50%+206px)] z-10 flex -translate-x-1/2 items-center gap-3 rounded-full border border-border bg-card/95 py-1.5 pr-1.5 pl-4 text-sm shadow-lg backdrop-blur">
+          {tool === "pin"
+            ? "Klicke auf die Karte, um einen Hinweis zu setzen"
+            : `Klicke auf die Karte: Erreichbarkeit in ${reachOpt.minutes} min${reachOpt.night ? " (Nacht)" : ""}`}
+          <Button size="xs" variant="ghost" onClick={() => setTool(null)}>
+            Abbrechen <kbd className="ml-1 text-[10px] text-muted-foreground">Esc</kbd>
+          </Button>
+        </div>
+      )}
+
+      {/* Unten Mitte: Punkt-Info & Erreichbarkeit */}
+      <div className="pointer-events-none absolute right-20 bottom-9 left-[412px] z-10 flex flex-col items-center gap-2">
+        {reach && (
+          <ReachLegend
+            reach={reach}
+            busy={busy}
+            onClose={() => setReach(null)}
+            onChange={(o) => {
+              setReachOpt(o)
+              runReach(reach.origin, o)
+            }}
+          />
+        )}
+        {info && <InfoCard info={info} huts={huts} onClose={() => setInfo(null)} onCall={(n) => onLog(`Anruf: ${n}`)} />}
+        {selected && !info && (
+          <PointCard
+            p={selected}
+            onClose={() => setSelected(null)}
+            onReach={() => runReach(selected)}
+            onPin={() => onMapClickAsPin(selected)}
+            busy={busy}
+          />
+        )}
+      </div>
+
+      {/* Kartensteuerung (unten rechts) */}
+      <div className="absolute right-4 bottom-10 z-10 flex flex-col gap-1 rounded-[14px] border border-border bg-card/95 p-1 shadow-lg backdrop-blur">
+        <MapButton label="Hineinzoomen" onClick={() => mapRef.current?.zoomBy(1)}>
+          <Plus className="size-4" strokeWidth={1.5} />
+        </MapButton>
+        <MapButton label="Herauszoomen" onClick={() => mapRef.current?.zoomBy(-1)}>
+          <Minus className="size-4" strokeWidth={1.5} />
+        </MapButton>
+        <MapButton label="Ansicht nach links drehen" disabled={view.pitch <= 5} onClick={() => mapRef.current?.rotateBy(-30)}>
+          <RotateCcw className="size-4" strokeWidth={1.5} />
+        </MapButton>
+        <MapButton label="Ansicht nach rechts drehen" disabled={view.pitch <= 5} onClick={() => mapRef.current?.rotateBy(30)}>
+          <RotateCw className="size-4" strokeWidth={1.5} />
+        </MapButton>
+        <MapButton label="Nach Norden ausrichten" onClick={() => mapRef.current?.resetNorth()}>
+          <svg width="16" height="16" viewBox="0 0 16 16" style={{ transform: `rotate(${-view.bearing}deg)` }}>
+            <path d="M8 1.5 11 8H5z" className="fill-alarm" />
+            <path d="M8 14.5 5 8h6z" className="fill-muted-foreground" />
+          </svg>
+        </MapButton>
+        <MapButton
+          label={view.pitch > 5 ? "Draufsicht (2D)" : "Schrägansicht (3D)"}
+          onClick={() => mapRef.current?.setPitch(view.pitch > 5 ? 0 : 60)}
+        >
+          <span className="text-[11px] font-semibold">{view.pitch > 5 ? "2D" : "3D"}</span>
+        </MapButton>
+        <MapButton label="Startpunkt zeigen" onClick={() => mapRef.current?.flyTo(START.lngLat, 15)}>
+          <LocationIcon size={16} />
+        </MapButton>
+      </div>
+    </div>
+  )
+
+  function onMapClickAsPin(p: LngLat) {
+    const id = (pins.at(-1)?.id ?? 0) + 1
+    setPins((x) => [...x, { id, label: `Hinweis ${id}`, lngLat: p }])
+    onLog(`Hinweis ${id} gesetzt: ${describe(p, PLACES)}`)
+  }
+}
+
+/* ------------------------------------------------------------------ Suche */
+
+function SearchDock({ onPick }: { onPick: (p: LngLat, log?: string) => void }) {
+  const [q, setQ] = useState("")
+  const [open, setOpen] = useState(false)
+
+  const results = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    if (!s) return []
+    const out: { key: string; title: string; sub: string; p: LngLat; note?: string; log?: string }[] = []
+    const c = parseCoordinate(q)
+    if (c) {
+      const [lon, lat] = c.lngLat
+      out.push({
+        key: "coord",
+        title: describe(c.lngLat, PLACES),
+        sub: `${c.format} · UTM ${fmtUtm(lat, lon)}`,
+        p: c.lngLat,
+        note: c.note,
+        log: `Koordinate eingegeben (${c.format}${c.note ? ", korrigiert" : ""}): UTM ${fmtUtm(lat, lon)}`,
+      })
+    }
+    for (const pl of PLACES) {
+      if (pl.name.toLowerCase().includes(s))
+        out.push({ key: pl.name, title: pl.name, sub: `${pl.kind}${pl.elevation ? ` · ${pl.elevation.toLocaleString("de-DE")} m` : ""}`, p: pl.lngLat })
+    }
+    return out.slice(0, 7)
+  }, [q])
+
+  const pick = (r: (typeof results)[number]) => {
+    onPick(r.p, r.log)
+    setOpen(false)
+  }
+
+  return (
+    <div className="relative rounded-[19px] border border-border bg-card/95 p-4 shadow-lg backdrop-blur">
+      <form
+        className="flex"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (results[0]) pick(results[0])
+        }}
+      >
+        <Input
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setOpen(true)
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onKeyDown={(e) => e.key === "Escape" && (setQ(""), setOpen(false))}
+          placeholder="Region, Berg, Koordinaten, what3words..."
+          className="h-9 rounded-r-none rounded-l-[10px] bg-background"
+          aria-label="Ort oder Koordinaten suchen"
+        />
+        <Button type="submit" variant="outline" size="icon" className="size-9 rounded-l-none rounded-r-[10px] border-l-0" aria-label="Suchen">
+          <SearchIcon size={16} />
+        </Button>
+      </form>
+
+      {open && q && (
+        <div className="absolute inset-x-4 top-[60px] z-20 overflow-hidden rounded-[10px] border border-border bg-popover text-popover-foreground shadow-xl">
+          {results.length === 0 ? (
+            <p className="px-3 py-3 text-xs text-muted-foreground">
+              Nichts gefunden. Koordinaten z. B. als „47.5542, 12.9225“ oder „33T 345678 5269876“. what3words ist im Prototyp nicht angebunden.
+            </p>
+          ) : (
+            results.map((r) => (
+              <button
+                key={r.key}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(r)}
+                className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-muted"
+              >
+                <span className="text-sm leading-5 font-medium">{r.title}</span>
+                <span className="text-xs leading-4 text-muted-foreground">{r.sub}</span>
+                {r.note && <span className="text-xs leading-4 text-amber-600 dark:text-amber-300">{r.note}</span>}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------- Werkzeuge */
+
+function ToolMenu({
+  tool,
+  setTool,
+  reachOpt,
+  setReachOpt,
+}: {
+  tool: Tool
+  setTool: (t: Tool) => void
+  reachOpt: { minutes: number; night: boolean }
+  setReachOpt: (o: { minutes: number; night: boolean }) => void
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Zeichnen & Analysieren"
+            className={cn("size-9 rounded-[10px]", tool && "bg-foreground text-background hover:bg-foreground/90 hover:text-background")}
+          />
+        }
+      >
+        <EditIcon size={16} />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 gap-0 p-1">
+        <MenuItem
+          title="Hinweis-Pin setzen"
+          sub="z. B. Sichtung, Fundstück, Rückmeldung eines Trupps"
+          onClick={() => (setTool("pin"), setOpen(false))}
+        />
+        <MenuItem
+          title="Erreichbarkeit berechnen"
+          sub="Wie weit kommt jemand von einem Punkt aus – nach Gelände und Steilheit"
+          onClick={() => (setTool("reach"), setOpen(false))}
+        />
+        <div className="mx-2 my-1 flex flex-col gap-3 rounded-md bg-muted/60 px-3 py-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">Gehzeit</span>
+            <div className="flex gap-1">
+              {BANDS.map((m) => (
+                <Button
+                  key={m}
+                  size="xs"
+                  variant={reachOpt.minutes === m ? "default" : "ghost"}
+                  className="h-6 px-2 tabular-nums"
+                  onClick={() => setReachOpt({ ...reachOpt, minutes: m })}
+                >
+                  {m}′
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="night" className="text-xs font-normal text-muted-foreground">
+              Nacht / Nebel (Tempo × 0,6)
+            </Label>
+            <Switch id="night" checked={reachOpt.night} onCheckedChange={(v) => setReachOpt({ ...reachOpt, night: v })} />
+          </div>
+        </div>
+        <p className="px-3 pt-1 pb-2 text-[11px] leading-4 text-muted-foreground">
+          Hangneigung aus Höhenmodell (~20 m), Wanderfunktion nach Tobler, weglos, Gelände über 45° gilt als nicht begehbar.
+        </p>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function MenuItem({ title, sub, onClick }: { title: string; sub: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-muted">
+      <span className="text-sm leading-5 font-medium">{title}</span>
+      <span className="text-xs leading-4 text-muted-foreground">{sub}</span>
+    </button>
+  )
+}
+
+function LayerMenu({
+  base,
+  setBase,
+  overlays,
+  setOverlays,
+}: {
+  base: BaseLayer
+  setBase: (b: BaseLayer) => void
+  overlays: Overlays
+  setOverlays: (o: Overlays) => void
+}) {
+  const toggle = (k: keyof Overlays) => (v: boolean) => setOverlays({ ...overlays, [k]: v })
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button variant="outline" size="icon" aria-label="Kartenebenen" className="size-9 rounded-[10px]" />}>
+        <LayersIcon size={16} />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 gap-4 p-4">
+        <div className="flex flex-col gap-2">
+          <p className="text-[10px] tracking-[0.4px] text-muted-foreground uppercase">Grundkarte</p>
+          <RadioGroup value={base} onValueChange={(v) => setBase(v as BaseLayer)} className="gap-2">
+            {(
+              [
+                ["topo", "Topografie", "basemap.de (amtlich)"],
+                ["otm", "Topo mit Höhenlinien", "OpenTopoMap"],
+                ["dop", "Luftbild", "DOP 40 cm, Bayern"],
+              ] as const
+            ).map(([v, t, s]) => (
+              <Label key={v} className="flex items-center gap-3 font-normal">
+                <RadioGroupItem value={v} />
+                <span className="flex flex-col">
+                  <span className="text-sm">{t}</span>
+                  <span className="text-xs text-muted-foreground">{s}</span>
+                </span>
+              </Label>
+            ))}
+          </RadioGroup>
+        </div>
+        <div className="flex flex-col gap-2.5">
+          <p className="text-[10px] tracking-[0.4px] text-muted-foreground uppercase">Ebenen</p>
+          {(
+            [
+              ["terrain", "3D-Gelände"],
+              ["hillshade", "Schummerung"],
+              ["route", "Geplante Route & Anreise"],
+              ["huts", "Hütten-Status"],
+            ] as const
+          ).map(([k, t]) => (
+            <Label key={k} className="flex items-center justify-between font-normal">
+              <span className="text-sm">{t}</span>
+              <Switch checked={overlays[k]} onCheckedChange={toggle(k)} />
+            </Label>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/* -------------------------------------------------------- Info-Karten */
+
+function PointCard({
+  p,
+  onClose,
+  onReach,
+  onPin,
+  busy,
+}: {
+  p: LngLat
+  onClose: () => void
+  onReach: () => void
+  onPin: () => void
+  busy: boolean
+}) {
+  const [elev, setElev] = useState<number | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    let live = true
+    elevationAt(p).then((e) => live && setElev(e))
+    return () => {
+      live = false
+    }
+  }, [p])
+  const [lon, lat] = p
+  const utm = fmtUtm(lat, lon)
+  const desc = describe(p, PLACES)
+
+  return (
+    <div className="pointer-events-auto flex w-[640px] flex-col gap-3 rounded-[10px] border border-border bg-card/95 p-4 shadow-xl backdrop-blur">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm leading-5 font-medium">{desc}</p>
+          <p className="text-xs leading-4 text-muted-foreground tabular-nums">
+            {elev != null ? `${Math.round(elev).toLocaleString("de-DE")} m ü. NN · ` : ""}
+            {fmtLatLon(lat, lon)}
+          </p>
+        </div>
+        <Button variant="ghost" size="icon-xs" aria-label="Schließen" onClick={onClose}>
+          <X className="size-3.5" />
+        </Button>
+      </div>
+      <div className="flex items-center gap-2">
+        <div className="flex flex-1 items-center gap-2 rounded-md bg-muted px-3 py-1.5">
+          <span className="text-[10px] tracking-[0.4px] text-muted-foreground uppercase">UTM</span>
+          <span className="font-mono text-sm whitespace-nowrap tabular-nums">{utm}</span>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            navigator.clipboard?.writeText(`UTM ${utm} – ${desc}`)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          {copied ? "Kopiert" : "Für Funk kopieren"}
+        </Button>
+        <Button variant="outline" size="sm" onClick={onPin}>
+          Als Hinweis
+        </Button>
+        <Button size="sm" onClick={onReach} disabled={busy}>
+          {busy ? "Berechne …" : "Erreichbarkeit"}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function ReachLegend({
+  reach,
+  busy,
+  onClose,
+  onChange,
+}: {
+  reach: { minutes: number; night: boolean; areaKm2: number; label: string }
+  busy: boolean
+  onClose: () => void
+  onChange: (o: { minutes: number; night: boolean }) => void
+}) {
+  const bands = BANDS.filter((b) => b <= reach.minutes)
+  const alphas = [0.6, 0.42, 0.28, 0.18]
+  return (
+    <div className="pointer-events-auto flex w-[640px] items-center gap-4 rounded-[10px] border border-border bg-card/95 px-4 py-3 shadow-xl backdrop-blur">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm leading-5 font-medium">
+          Erreichbar in {reach.minutes} min{reach.night ? " · Nacht" : ""}
+          <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
+            {reach.areaKm2.toLocaleString("de-DE", { maximumFractionDigits: 1 })} km²
+          </span>
+        </p>
+        <p className="truncate text-xs leading-4 text-muted-foreground">ab {reach.label.replace(/^ca\. /, "ca. ")}</p>
+      </div>
+      <div className="flex items-center gap-1">
+        {bands.map((b, i) => (
+          <span key={b} className="flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+            <span className="h-2.5 w-4 rounded-sm" style={{ background: `rgba(245,158,11,${alphas[i]})`, outline: "1px solid rgb(245 158 11)" }} />
+            {b}′
+          </span>
+        ))}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Label htmlFor="night2" className="text-xs font-normal text-muted-foreground">Nacht</Label>
+        <Switch id="night2" size="sm" checked={reach.night} disabled={busy} onCheckedChange={(v) => onChange({ minutes: reach.minutes, night: v })} />
+      </div>
+      <Button variant="ghost" size="icon-xs" aria-label="Erreichbarkeit ausblenden" onClick={onClose}>
+        <X className="size-3.5" />
+      </Button>
+    </div>
+  )
+}
+
+function MapButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            className="size-9 rounded-[10px] disabled:pointer-events-auto disabled:cursor-not-allowed"
+            disabled={disabled}
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side="left">{disabled ? `${label} – nur in 3D` : label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/* ---------------------------------------- Startpunkt, Hütten, abgesuchte Gebiete */
+
+function InfoCard({ info, huts, onClose, onCall }: { info: Info; huts: Hut[]; onClose: () => void; onCall: (name: string) => void }) {
+  let title: string
+  let sub: string
+  let body: React.ReactNode
+
+  if (info.kind === "start") {
+    title = `Startpunkt · ${START_INFO.from}`
+    sub = START_INFO.arrival
+    body = (
+      <div className="flex flex-wrap gap-2">
+        {START_INFO.means.map((m) => (
+          <span key={m.label} className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs">
+            <span className="font-medium">{m.label}</span>
+            <span className="text-muted-foreground">{m.state}</span>
+          </span>
+        ))}
+      </div>
+    )
+  } else if (info.kind === "hut") {
+    const h = HUT_INFO[info.name]
+    const status = huts.find((x) => x.name === info.name)
+    title = info.name
+    sub = status?.result ?? status?.note ?? ""
+    body = (
+      <div className="flex items-end gap-6">
+        <dl className="grid flex-1 grid-cols-[110px_1fr] gap-x-4 gap-y-1 text-sm leading-5">
+          <dt className="text-muted-foreground">Öffnungszeiten</dt>
+          <dd>{h.hours}</dd>
+          <dt className="text-muted-foreground">Besitzer</dt>
+          <dd>{h.owner}</dd>
+          <dt className="text-muted-foreground">Telefon</dt>
+          <dd className="tabular-nums">{h.phone}</dd>
+        </dl>
+        <Tooltip>
+          <TooltipTrigger
+            render={<Button variant="outline" size="icon" aria-label={`${info.name} anrufen`} className="size-9 rounded-[10px]" onClick={() => onCall(info.name)} />}
+          >
+            <Phone className="size-4" strokeWidth={1.5} />
+          </TooltipTrigger>
+          <TooltipContent>Anrufen</TooltipContent>
+        </Tooltip>
+      </div>
+    )
+  } else {
+    const a = SEARCHED_AREAS.find((x) => x.id === info.id)!
+    title = a.name
+    sub = "Bereits abgesucht · Alpine Einsatzgruppe Polizei"
+    body = (
+      <dl className="grid grid-cols-[110px_1fr] gap-x-4 gap-y-1 text-sm leading-5">
+        <dt className="text-muted-foreground">Zeit</dt>
+        <dd className="tabular-nums">{a.time}</dd>
+        <dt className="text-muted-foreground">Vorgehen</dt>
+        <dd>{a.how}</dd>
+      </dl>
+    )
+  }
+
+  return (
+    <div className="pointer-events-auto flex w-[640px] flex-col gap-3 rounded-[10px] border border-border bg-card/95 p-4 shadow-xl backdrop-blur">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm leading-5 font-medium">{title}</p>
+          {sub && <p className="text-xs leading-4 text-muted-foreground">{sub}</p>}
+        </div>
+        <Button variant="ghost" size="icon-xs" aria-label="Schließen" onClick={onClose}>
+          <X className="size-3.5" />
+        </Button>
+      </div>
+      {body}
+    </div>
+  )
+}
