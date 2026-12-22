@@ -47,7 +47,7 @@ export function AlarmDialog({ alarm, receivedAt, open, onOpenMission, onCallEnde
       <DialogContent
         showCloseButton={false}
         overlayClassName="bg-[#0a0a0acc] supports-backdrop-filter:backdrop-blur-[2px]"
-        className="light w-[700px] max-w-[700px] gap-10 rounded-[10px] bg-card px-6 py-4 text-foreground shadow-2xl ring-1 ring-border sm:max-w-[700px]"
+        className="light max-h-[calc(100dvh-2rem)] w-[700px] gap-10 overflow-y-auto rounded-[10px] bg-card px-6 py-4 text-foreground shadow-2xl ring-1 ring-border sm:max-w-[min(700px,calc(100%-2rem))]"
         // Escape soll die Alarmierung nicht schließen
         onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()}
       >
@@ -92,7 +92,7 @@ export function AlarmDialog({ alarm, receivedAt, open, onOpenMission, onCallEnde
           </dl>
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <Button size="lg" className="h-9 rounded-[10px] px-2.5" onClick={onOpenMission} autoFocus>
             Einsatz öffnen
           </Button>

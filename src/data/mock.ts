@@ -3,7 +3,15 @@
 export const SCENARIO_START = new Date(2026, 10, 27, 21, 47, 54)
 export const ALARM_AT = new Date(2026, 10, 27, 21, 48, 0)
 
-export type DayEvent = { time: string; text: string }
+/** Ausgeklappte Meldung (Dialog) */
+export type EventDetail = {
+  title: string
+  source: string
+  message: string
+  facts: { label: string; value: string | string[]; muted?: boolean }[]
+}
+
+export type DayEvent = { time: string; text: string; detail?: EventDetail }
 
 export const dayEvents: DayEvent[] = [
   { time: "21:40", text: "BGW Ramsau 7/2 → Status 2 (Wache)" },
@@ -17,11 +25,11 @@ export const dayEvents: DayEvent[] = [
 export type Qualification = { label: string; available: number }
 
 export const qualifications: Qualification[] = [
-  { label: "Bergretter", available: 9 },
+  { label: "Bodenretter", available: 9 },
   { label: "Luftretter", available: 2 },
   { label: "Sanitäter", available: 4 },
   { label: "Einsatzleiter", available: 2 },
-  { label: "Notarzt", available: 1 },
+  { label: "Bergarzt", available: 1 },
   { label: "Drohnenpilot", available: 1 },
   { label: "Hundeführer", available: 0 },
 ]

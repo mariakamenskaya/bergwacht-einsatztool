@@ -1,4 +1,5 @@
 import type { LngLat, NamedPlace } from "@/lib/geo"
+import { missingPersonAlarm, type DayEvent, type EventDetail } from "@/data/mock"
 
 // Einsatz „Vermisstensuche Watzmann“ — Szenario-Daten. Koordinaten der Route sind schematisch
 // (Stützpunkte entlang des Normalwegs), keine exakte Weggeometrie.
@@ -117,78 +118,154 @@ export const START_INFO = {
   ],
 }
 
-/** Stammdaten der Hütten (Szenario, Telefonnummern gekürzt) */
-export const HUT_INFO: Record<string, { hours: string; owner: string; phone: string }> = {
-  Watzmannhaus: { hours: "Ende Mai – Anfang Okt. · jetzt Winterraum", owner: "DAV Sektion München", phone: "08652 ••• 222" },
-  Wimbachgrieshütte: { hours: "Mai – Okt. · jetzt Winterraum", owner: "Naturfreunde Berchtesgaden", phone: "08652 ••• 344" },
-  Blaueishütte: { hours: "Juni – Okt. · Hüttenwirt heute vor Ort", owner: "DAV Sektion Berchtesgaden", phone: "08657 ••• 271" },
-  Kührointalm: { hours: "ganzjährig · Fr – So bis 22 Uhr", owner: "Bayerische Staatsforsten, verpachtet", phone: "08652 ••• 819" },
-  Wimbachschloss: { hours: "Mai – Okt. · geschlossen", owner: "Bayerische Staatsforsten, verpachtet", phone: "08657 ••• 154" },
+/** Stammdaten der Hütten (Beispieldaten: Namen, Nummern und Notizen sind erfunden) */
+export const HUT_INFO: Record<string, { host: string; phone: string; hours: string; notes: string }> = {
+  Watzmannhaus: { host: "Aigner, Lukas", phone: "+49 172 1234567", hours: "Ende Mai – Anfang Okt.", notes: "Winterraum offen, nicht bewirtschaftet" },
+  Wimbachgrieshütte: { host: "Hallinger, Petra", phone: "+49 173 1234567", hours: "Mai – Okt.", notes: "Winterraum offen, nicht bewirtschaftet" },
+  Blaueishütte: { host: "Resch, Thomas", phone: "+49 174 1234567", hours: "Juni – Okt.", notes: "Hüttenwirt nicht erreicht, später erneut anrufen" },
+  Kührointalm: { host: "Moser, Katharina", phone: "+49 175 1234567", hours: "Mai – Okt.", notes: "21:07 erreicht, beide wurden nicht gesehen" },
+  Wimbachschloss: { host: "Brandner, Georg", phone: "+49 176 1234567", hours: "Mai – Okt.", notes: "21:15 erreicht, beide wurden nicht gesehen" },
 }
 
-export type HutStatus = "offen" | "erreicht" | "hinweis"
+export type HutStatus = "offen" | "erreicht"
 
-export type Hut = { name: string; note: string; status: HutStatus; result?: string }
+export type Hut = { name: string; note: string; status: HutStatus; result: string }
 
+// Wie Figma „Einsatzfenster/ Hütten V4“
 export const HUTS: Hut[] = [
-  { name: "Watzmannhaus", note: "Winterraum, unbewirtschaftet", status: "offen", result: "20:55 Anruf – keine Antwort" },
-  { name: "Wimbachgrieshütte", note: "Winterraum", status: "offen", result: "21:02 Anruf – keine Antwort" },
-  { name: "Blaueishütte", note: "Hüttenwirt vor Ort", status: "offen", result: "21:05 Anruf – keine Antwort" },
-  { name: "Kührointalm", note: "bewirtschaftet bis 22 Uhr", status: "offen" },
-  { name: "Wimbachschloss", note: "geschlossen", status: "offen" },
+  { name: "Watzmannhaus", note: "aktuell geschlossen", status: "offen", result: "20:55 Anruf – keine Antwort" },
+  { name: "Wimbachgrieshütte", note: "aktuell geschlossen", status: "offen", result: "21:02 Anruf – keine Antwort" },
+  { name: "Blaueishütte", note: "aktuell geschlossen", status: "offen", result: "21:05 Anruf – keine Antwort" },
+  { name: "Kührointalm", note: "aktuell geschlossen", status: "erreicht", result: "21:07 Anruf – erreicht, kein Hinweis" },
+  { name: "Wimbachschloss", note: "aktuell geschlossen", status: "erreicht", result: "21:15 Anruf – erreicht, kein Hinweis" },
 ]
 
-export type Force = { name: string; detail: string; state: "bereit" | "unterwegs" | "eingeschränkt" | "läuft" }
-
-export const FORCES: Force[] = [
-  { name: "Alpine Einsatzgruppe Polizei", detail: "Einsatzleitung im Vorraum der Wache", state: "bereit" },
-  { name: "Polizeihubschrauber", detail: "Handyortung (IMSI) läuft · Wetter wird schlechter", state: "eingeschränkt" },
-  { name: "Drohnentrupp (Wärmebild)", detail: "angefordert · Anfahrt ca. 45 min", state: "unterwegs" },
-  { name: "Suchtrupps Bergwacht", detail: "Alarmierung Alamos · 9 Rückmeldungen", state: "läuft" },
-]
+export type Person = { name: string; initials: string; detail: string; phone: string }
 
 export const MISSION = {
   title: "Vermisstensuche",
   number: "BW-RAM 2026-117",
   lastContact: new Date(2026, 10, 27, 6, 40),
   lastContactText: "WhatsApp an die Mutter aus dem Zug",
+  alarmedBy: { name: "Wagner, Rudolf", initials: "WR", detail: "Leiter der alpinen Polizeieinsatzgruppe", phone: "+49 169 1234567" } as Person,
+  reporter: { name: "Koch, Renate (59)", initials: "KR", detail: "Mutter eines der Vermissten", phone: "+49 185 1234567" } as Person,
   persons: [
-    { label: "Mann, 34", detail: "Sohn der Melderin", initials: "M" },
-    { label: "Frau, Alter unbekannt", detail: "Freundin", initials: "F" },
-  ],
+    { name: "Koch, Martin (34)", initials: "KM", detail: "Sohn der Melderin", phone: "+49 178 1234567" },
+    { name: "Lehmann, Anna (35)", initials: "LA", detail: "Freundin", phone: "+49 156 1234567" },
+  ] as Person[],
   tour: "Watzmann-Überschreitung",
   arrival: "Zug bis Berchtesgaden Hbf",
+  tourNotes: ["Anreise: Zug bis Berchtesgaden Hbf", "Genaue Route nicht bekannt"],
+  hints: ["Foto vom Vermissten vorhanden.", "AEG bereits Flächen abgesucht (siehe Karte)."],
 }
 
 /* ------------------------------------------------------------- Kräfte & Mittel */
 
-export type Rescuer = { name: string; quals: string[]; me?: boolean }
+export type AlarmStatus = "alarmiert" | "komme"
+export type Rescuer = { name: string; quals: string[] }
 
-// Wie Figma „Card/Einsatzkräfte alarmieren“
-export const RESCUERS: Rescuer[] = [
-  { name: "Manfred Grabner (Ich)", quals: ["EL", "LR", "BR"], me: true },
-  { name: "Leon Schneider", quals: ["EL", "LR", "BR"] },
-  { name: "Anton Weber", quals: ["LR", "BR"] },
-  { name: "Annika Dreyer", quals: ["LR", "BR"] },
-  { name: "Anna Beckmann", quals: ["ST", "BR"] },
-  { name: "Paul Beck", quals: ["ST", "BR"] },
-  { name: "Siegmund Frey", quals: ["ST", "BR"] },
-  { name: "Bernd Glockner", quals: ["ST", "BR"] },
-  { name: "Simon Schilling", quals: ["BR"] },
-  { name: "Martin Frank", quals: ["BR"] },
-  { name: "Jasmin Rhein", quals: ["NA"] },
-  { name: "Erik Heinrich", quals: ["DP"] },
+/** Dienstmannschaft: bereits alarmiert (wie Figma „Einsatzfenster/ Kräfte V6“) */
+export const DUTY_TEAM: (Rescuer & { status: AlarmStatus })[] = [
+  { name: "Beckmann, Anna", quals: ["ST", "BR"], status: "alarmiert" },
+  { name: "Dreyer, Annika", quals: ["LR", "BR"], status: "komme" },
+  { name: "Heinrich, Erik", quals: ["DP"], status: "komme" },
+  { name: "Punz, Andreas (Ich)", quals: ["EL", "LR", "BR"], status: "komme" },
+  { name: "Schneider, Leon", quals: ["EL", "LR", "BR"], status: "komme" },
+  { name: "Weber, Anton", quals: ["LR", "BR"], status: "alarmiert" },
+]
+
+/** Weitere Bergwachtmitglieder, werden gemeinsam nachalarmiert */
+export const MEMBERS: Rescuer[] = [
+  { name: "Bachmann, Noah", quals: ["EL", "BR"] },
+  { name: "Barth, Mara", quals: ["BR"] },
+  { name: "Bayer, Moris", quals: ["LR", "BR"] },
+  { name: "Berger, Florentine", quals: ["LR", "BR"] },
+  { name: "Braun, Christofer", quals: ["BR"] },
+  { name: "Fink, Anne", quals: ["EL", "LR", "BR"] },
+  { name: "Franke, Gerald", quals: ["LR", "BR"] },
+  { name: "Groß, Frieda", quals: ["DP"] },
+  { name: "Herzog, Maximilian", quals: ["BR"] },
+  { name: "Koch, Rafael", quals: ["EL", "LR", "BR"] },
+  { name: "Kraft, Tanja", quals: ["LR", "BR"] },
+  { name: "Meier, Jürgen", quals: ["BR"] },
+  { name: "Pohl, Nils", quals: ["ST", "BR"] },
+  { name: "Roth, Konrad", quals: ["BR"] },
+  { name: "Scherer, Maribell", quals: ["ST", "BR"] },
+  { name: "Schilling, Jacob", quals: ["LR", "BR"] },
+  { name: "Schmitt, Karolina", quals: ["LR", "BR"] },
+  { name: "Schreiber, Marlon", quals: ["BA"] },
+  { name: "Schulze, Paskal", quals: ["LR", "BR"] },
+  { name: "Vogt, Christina", quals: ["BR"] },
+  { name: "Ziegler, Lennart", quals: ["BA", "BR"] },
 ]
 
 export type Means = { name: string; detail: string; state: string }
 
 export const MEANS: Means[] = [
-  { name: "BGW Ramsau 1/1", detail: "Mannschaftstransportwagen · 8 Sitze", state: "Wache" },
+  { name: "BGW Ramsau 1/1", detail: "Transportwagen, 8 Sitze", state: "Wache" },
   { name: "BGW Ramsau 7/2", detail: "Geländewagen mit Allrad", state: "Wache" },
   { name: "BGW Ramsau 1/2", detail: "Geländewagen mit Allrad", state: "Wache" },
   { name: "BGW Ramsau 1/3", detail: "Kommandofahrzeug", state: "Wache" },
-  { name: "Drohne", detail: "Wärmebild · Pilot: E. Heinrich", state: "Wache" },
-  { name: "Tankanhänger", detail: "Treibstoff für Fahrzeuge und Aggregat", state: "Wache" },
+  { name: "Drohne", detail: "Pilot: E. Heinrich", state: "Wache" },
+  { name: "Tankanhänger", detail: "Treibstoff für Helikopter", state: "Wache" },
+]
+
+/* ------------------------------------------------------------- Verlauf */
+
+const REPORTER_FACT = { label: "Melder", value: [`${MISSION.reporter.name}, Mutter`, MISSION.reporter.phone] }
+
+/** Angaben zum Einsatz, die unter jeder Meldung stehen */
+export const MISSION_FACTS: EventDetail["facts"] = missingPersonAlarm.facts.map((f) => (f.label === "Melder" ? REPORTER_FACT : f))
+
+/** Auslösende Meldung der ILS (Button „Einsatz öffnen“) */
+export const ALARM_EVENT: DayEvent = {
+  time: "21:48",
+  text: "Nachalarmierung ILS: Vermisste Person",
+  detail: { title: missingPersonAlarm.type, source: missingPersonAlarm.source, message: missingPersonAlarm.message, facts: [] },
+}
+
+/** Vorgeschichte vor der Alarmierung (Polizei / Angehörige) */
+export const HISTORY: DayEvent[] = [
+  {
+    time: "21:05",
+    text: "Polizei erreicht keine Hütte entlang der Route",
+    detail: {
+      title: "Hütten nicht erreicht",
+      source: "Alpine Einsatzgruppe Polizei",
+      message: "Anrufe bei den Hütten entlang der Route: Watzmannhaus, Wimbachgrieshütte und Blaueishütte haben nicht geantwortet.",
+      facts: [{ label: "Anrufe", value: HUTS.slice(0, 3).map((h) => `${h.name}, ${h.result.replace(" Anruf –", " Uhr,")}`) }],
+    },
+  },
+  {
+    time: "20:55",
+    text: "Alpine Einsatzgruppe übernimmt, ruft Hütten an",
+    detail: {
+      title: "Übernahme durch die AEG",
+      source: "Alpine Einsatzgruppe Polizei",
+      message: "Die Alpine Einsatzgruppe der Polizei übernimmt die Suche und ruft die Hütten entlang der vermuteten Route an.",
+      facts: [{ label: "Kontakt", value: [`${MISSION.alarmedBy.name}, ${MISSION.alarmedBy.detail}`, MISSION.alarmedBy.phone] }],
+    },
+  },
+  {
+    time: "20:30",
+    text: "Mutter meldet beide bei der Polizei als vermisst",
+    detail: {
+      title: "Vermisstenmeldung",
+      source: "Polizei",
+      message: "Die Mutter meldet ihren Sohn (34) und seine Freundin als vermisst. Beide sind von der Watzmann-Überschreitung nicht zurückgekehrt.",
+      facts: [{ label: "Vermisste", value: MISSION.persons.map((p) => `${p.name}, ${p.phone}`) }],
+    },
+  },
+  {
+    time: "06:40",
+    text: "Letzter Kontakt: WhatsApp an die Mutter aus dem Zug",
+    detail: {
+      title: "Letzter Kontakt",
+      source: "Angabe der Melderin",
+      message: "Letzte Nachricht des Sohnes per WhatsApp an die Mutter, geschrieben aus dem Zug nach Berchtesgaden.",
+      facts: [{ label: "Anreise", value: MISSION.arrival }],
+    },
+  },
 ]
 
 /* ------------------------------------------------------------- Wetterprognose */
@@ -203,11 +280,11 @@ export const FORECAST: { name: string; elevation: number; rows: ForecastRow[] }[
     elevation: 2635,
     rows: [
       { time: "jetzt", temp: -0.5, wind: { speed: 37, dirLabel: "W" }, gust: { speed: 56, dirLabel: "W" }, snow: null },
-      { time: "23 Uhr", temp: -1.5, wind: { speed: 42, dirLabel: "W" }, gust: { speed: 61, dirLabel: "W" }, snow: 2 },
-      { time: "00 Uhr", temp: -2.5, wind: { speed: 48, dirLabel: "W" }, gust: { speed: 68, dirLabel: "W" }, snow: 4 },
-      { time: "01 Uhr", temp: -3, wind: { speed: 52, dirLabel: "NW" }, gust: { speed: 74, dirLabel: "NW" }, snow: 6 },
-      { time: "03 Uhr", temp: -3.5, wind: { speed: 55, dirLabel: "NW" }, gust: { speed: 78, dirLabel: "NW" }, snow: 9 },
-      { time: "06 Uhr", temp: -3, wind: { speed: 46, dirLabel: "NW" }, gust: { speed: 66, dirLabel: "NW" }, snow: 11 },
+      { time: "23 Uhr", temp: -1.5, wind: { speed: 42, dirLabel: "W" }, gust: { speed: 61, dirLabel: "W" }, snow: null },
+      { time: "00 Uhr", temp: -2.5, wind: { speed: 48, dirLabel: "W" }, gust: { speed: 68, dirLabel: "W" }, snow: null },
+      { time: "01 Uhr", temp: -3, wind: { speed: 52, dirLabel: "NW" }, gust: { speed: 74, dirLabel: "NW" }, snow: null },
+      { time: "03 Uhr", temp: -3.5, wind: { speed: 55, dirLabel: "NW" }, gust: { speed: 78, dirLabel: "NW" }, snow: null },
+      { time: "06 Uhr", temp: -3, wind: { speed: 46, dirLabel: "NW" }, gust: { speed: 66, dirLabel: "NW" }, snow: null },
     ],
   },
   {

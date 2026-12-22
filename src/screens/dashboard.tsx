@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { DashboardCard, Eyebrow } from "@/components/dashboard-card"
+import { FitHeight } from "@/components/fit-height"
 import { WindCompass } from "@/components/wind-compass"
 import { ArrowLeftIcon, ArrowRightIcon, CloudIcon, HelicopterIcon } from "@/components/icons"
 import { fmtDate, fmtTime, useScenarioClock } from "@/hooks/use-scenario-clock"
@@ -29,39 +30,41 @@ export function Dashboard({ onNavigate, events }: Props) {
   const [weatherTable, setWeatherTable] = useState(false)
   const { resolvedTheme } = useTheme()
   return (
-    <div className="relative h-[calc(100vh-56px)] min-h-[860px] overflow-hidden bg-[radial-gradient(ellipse_at_50%_60%,#f4f5f7_0%,#dfe2e7_70%)] dark:bg-[radial-gradient(ellipse_at_50%_60%,#1c1d20_0%,#0a0a0a_70%)]">
-      <Watzmann3D theme={resolvedTheme === "light" ? "light" : "dark"} />
+    <div className="relative min-h-[calc(100dvh-56px)] overflow-hidden lg:h-[calc(100dvh-56px)] bg-[radial-gradient(ellipse_at_50%_60%,#f4f5f7_0%,#dfe2e7_70%)] dark:bg-[radial-gradient(ellipse_at_50%_60%,#1c1d20_0%,#0a0a0a_70%)]">
+      <div className="absolute inset-0 max-lg:pointer-events-none max-lg:fixed">
+        <Watzmann3D theme={resolvedTheme === "light" ? "light" : "dark"} />
+      </div>
 
-      <p className="pointer-events-none absolute right-4 bottom-3 text-[10px] text-muted-foreground/80">
+      <p className="pointer-events-none absolute right-4 bottom-3 text-[10px] text-muted-foreground/80 max-lg:hidden">
         Luftbild © Bayerische Vermessungsverwaltung (DOP40, CC BY 4.0) · Gelände: AWS Terrain Tiles · Ziehen zum Drehen, Scrollen zum Zoomen
       </p>
 
-      <div className="pointer-events-none relative grid grid-cols-[380px_1fr_284px] items-start gap-4 p-4 *:pointer-events-auto">
-        <div className="flex flex-col gap-6">
+      <div className="pointer-events-none relative grid gap-4 p-4 md:max-lg:grid-cols-2 lg:h-full lg:grid-cols-[380px_1fr_284px]">
+        <FitHeight className="min-w-0 lg:h-full lg:min-h-0" innerClassName="gap-6 *:shrink-0 short-dash:gap-4">
           <DayEventsCard events={events} />
           <AvailabilityCard onNavigate={onNavigate} />
-        </div>
+        </FitHeight>
 
-        <div className="pointer-events-none! flex justify-center">
+        <div className="flex items-start justify-center max-lg:order-first md:max-lg:col-span-2">
           {/* Weicht nach links aus, wenn die breite Wetter-Tabelle offen ist.
-              Verschiebung = halbe Uhrbreite + 687 px − halbe Viewportbreite
-              (687 = Tabelle 607 + Abstände 16 + 16 + Spaltenversatz 48), nie nach rechts. */}
+              Verschiebung = halbe Uhrbreite + 698 px − halbe Viewportbreite
+              (698 = Tabelle 618 + Abstände 16 + 16 + Spaltenversatz 48), nie nach rechts. */}
           <div
             className="transition-transform duration-300 ease-out"
             style={
-              weatherTable ? { transform: "translateX(min(0px, calc(50vw - 50% - 687px)))" } : undefined
+              weatherTable ? { transform: "translateX(min(0px, calc(50vw - 50% - 698px)))" } : undefined
             }
           >
             <ClockPanel />
           </div>
         </div>
 
-        <div className="flex flex-col gap-4">
+        <FitHeight className="min-w-0 lg:h-full lg:min-h-0" innerClassName="gap-4 *:shrink-0" origin="top right">
           <WeatherCard asTable={weatherTable} setAsTable={setWeatherTable} />
           <DashboardCard title="Lawinenrisiko" meta="aktualisiert vor 1 min" contentClassName="-mt-1">
             <p className="text-xs text-muted-foreground">Keine Daten zu Lawinen</p>
           </DashboardCard>
-        </div>
+        </FitHeight>
       </div>
     </div>
   )
@@ -72,7 +75,7 @@ export function Dashboard({ onNavigate, events }: Props) {
 function ClockPanel() {
   const now = useScenarioClock()
   return (
-    <div className="flex h-fit flex-col items-center gap-3 rounded-[10px] bg-(--glass) px-6 py-6 backdrop-blur-sm">
+    <div className="pointer-events-auto flex h-fit flex-col items-center gap-3 rounded-[10px] bg-(--glass) px-6 py-6 backdrop-blur-sm">
       <p className="text-6xl leading-[60px] font-bold tabular-nums text-foreground dark:text-primary">
         {fmtTime(now)}
       </p>
@@ -88,11 +91,11 @@ function DayEventsCard({ events }: { events: DayEvent[] }) {
     <DashboardCard
       title="Tagesereignisse"
       meta={`Stand ${events[0].time}`}
-      className="gap-4 py-6 [--card-spacing:--spacing(4)]"
+      className="gap-4 py-6 short-dash:gap-3 short-dash:py-4 [--card-spacing:--spacing(4)]"
       contentClassName="pr-2"
     >
-      <ScrollArea className="h-[84px] pr-4">
-        <ul className="flex flex-col gap-3">
+      <ScrollArea className={cn("pr-4", events.length > 9 && "h-[276px] short-dash:h-[228px]")}>
+        <ul className="flex flex-col gap-3 short-dash:gap-1.5">
           {events.map((e) => (
             <li key={e.time + e.text} className="flex items-center gap-3">
               <span className="w-7 shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
@@ -111,8 +114,8 @@ function DayEventsCard({ events }: { events: DayEvent[] }) {
 
 function AvailabilityCard({ onNavigate }: Pick<Props, "onNavigate">) {
   return (
-    <DashboardCard title="Verfügbarkeit" meta="aktualisiert vor 1 min" contentClassName="flex flex-col gap-6">
-      <section className="flex flex-col gap-4">
+    <DashboardCard title="Verfügbarkeit" meta="aktualisiert vor 1 min" className="short-dash:gap-3 short-dash:py-4" contentClassName="flex flex-col gap-6 short-dash:gap-3">
+      <section className="flex flex-col gap-4 short-dash:gap-2">
         <SectionHead label="Einsatzkräfte" onOpen={() => onNavigate("kraefte")} />
         <StatusTiles s2={forces.status2} s6={forces.status6} unit="Einsatzkräfte" />
       </section>
@@ -122,7 +125,7 @@ function AvailabilityCard({ onNavigate }: Pick<Props, "onNavigate">) {
         <BadgeList items={qualifications} unit="verfügbar" />
       </section>
 
-      <section className="flex flex-col gap-4">
+      <section className="flex flex-col gap-4 short-dash:gap-2">
         <SectionHead label="Ressourcen" onOpen={() => onNavigate("einsatzmittel")} />
         <StatusTiles s2={resources.status2} s6={resources.status6} unit="Einsatzmittel" />
       </section>
@@ -174,14 +177,14 @@ function StatusTile({ status, value, unit }: { status: 2 | 6; value: number; uni
         render={
           <div
             className={cn(
-              "flex h-[84px] w-20 cursor-default flex-col justify-between rounded-lg px-4 pt-2.5 pb-2 text-white",
+              "flex h-[84px] w-20 cursor-default flex-col justify-between rounded-lg px-4 pt-2.5 pb-2 text-white short-dash:h-12 short-dash:w-[120px] short-dash:flex-row short-dash:items-center short-dash:py-0",
               status === 2 ? "bg-status-2" : "bg-status-6",
             )}
           />
         }
       >
         <span className="text-xs leading-4">Status {status}</span>
-        <span className="text-4xl leading-10 font-bold tabular-nums">{value}</span>
+        <span className="text-4xl leading-10 font-bold tabular-nums short-dash:text-2xl">{value}</span>
       </TooltipTrigger>
       <TooltipContent>
         {value} {unit} · {STATUS_HINT[status]}
@@ -357,7 +360,7 @@ function WeatherTable({ onPick, onClose }: { onPick: (i: number) => void; onClos
     <DashboardCard
       title="Wetter"
       meta="aktualisiert vor 1 min"
-      className="relative z-10 w-[607px] self-end shadow-xl"
+      className="relative z-10 w-[618px] max-w-[calc(100vw-2rem)] gap-6 self-end shadow-xl"
       contentClassName="flex flex-col gap-4"
     >
       <Table className="table-fixed">
@@ -367,11 +370,11 @@ function WeatherTable({ onPick, onClose }: { onPick: (i: number) => void; onClos
           <col className="w-[90px]" />
           <col className="w-[90px]" />
           <col className="w-[90px]" />
-          <col className="w-[70px]" />
+          <col className="w-[81px]" />
         </colgroup>
         <TableHeader className="bg-muted">
           <TableRow className="border-border hover:bg-transparent">
-            {["Station", "Höhe", "Temp.", "Wind", "Böen", "Schnee"].map((h, i) => (
+            {["Station", "Höhe m", "Temp. °C", "Wind km/h", "Böen km/h", "Schnee cm"].map((h, i) => (
               <TableHead
                 key={h}
                 className={cn("h-9 text-xs font-semibold text-muted-foreground", i === 1 ? "px-0" : "pr-0 pl-2")}
@@ -390,12 +393,12 @@ function WeatherTable({ onPick, onClose }: { onPick: (i: number) => void; onClos
               title={`${w.name} in der Einzelansicht öffnen`}
             >
               <TableCell className="h-9 py-0 pr-0 pl-2 font-semibold">{w.name}</TableCell>
-              <TableCell className="h-9 px-0 py-0">{w.elevation} m</TableCell>
-              <TableCell className="h-9 px-0 py-0">{cell(fmtTemp(w.temp), tempLevel(w.temp))}</TableCell>
+              <TableCell className="h-9 px-0 py-0">{w.elevation}</TableCell>
+              <TableCell className="h-9 px-0 py-0">{cell(w.temp.toLocaleString("de-DE", { maximumFractionDigits: 1 }), tempLevel(w.temp))}</TableCell>
               <TableCell className="h-9 px-0 py-0">{cell(wind(w.wind), windLevel(w.wind?.speed))}</TableCell>
               <TableCell className="h-9 px-0 py-0">{cell(wind(w.gust), windLevel(w.gust?.speed))}</TableCell>
               <TableCell className="h-9 px-0 py-0">
-                <span className="pl-2">{w.snow != null ? `${w.snow} cm` : "–"}</span>
+                <span className="pl-2">{w.snow ?? "–"}</span>
               </TableCell>
             </TableRow>
           ))}

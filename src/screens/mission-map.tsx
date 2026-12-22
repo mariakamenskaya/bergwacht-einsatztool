@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useTheme } from "next-themes"
-import { Minus, Phone, Plus, RotateCcw, RotateCw, X } from "lucide-react"
+import { Info as InfoIcon, Minus, Phone, Plus, RotateCcw, RotateCw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -8,8 +8,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { EditIcon, LayersIcon, LocationIcon, SearchIcon } from "@/components/icons"
+import { EditIcon, LayersIcon, SearchIcon } from "@/components/icons"
+import { FitHeight } from "@/components/fit-height"
 import {
+  ATTRIBUTION,
   MapCanvas,
   type BaseLayer,
   type MapHandle,
@@ -17,52 +19,80 @@ import {
   type Pin,
   type ReachOverlay,
 } from "@/components/map/map-canvas"
-import { MissionPanel, type AlarmStatus, type PanelTab } from "@/screens/mission-panel"
+import { MissionPanel, type PanelTab } from "@/screens/mission-panel"
+import { MessageDialog } from "@/screens/message-dialog"
 import { AlarmForcesCard } from "@/screens/alarm-forces-card"
-import { HUT_INFO, HUTS, PLACES, RESCUERS, SEARCHED_AREAS, START, START_INFO, type Hut, type HutStatus } from "@/data/mission"
+import { HUT_INFO, HUTS, MEMBERS, PLACES, SEARCHED_AREAS, START_INFO, type AlarmStatus } from "@/data/mission"
 import type { DayEvent } from "@/data/mock"
 import { describe, fmtLatLon, fmtUtm, parseCoordinate, type LngLat } from "@/lib/geo"
+import { useMediaQuery } from "@/hooks/use-media-query"
 import { computeReach, elevationAt, renderReach } from "@/lib/reach"
 import { cn } from "@/lib/utils"
 
 type Tool = null | "pin" | "reach"
 type Info = { kind: "start" } | { kind: "hut"; name: string } | { kind: "area"; id: string }
-type Props = { openedAt: string; events: DayEvent[]; onLog: (text: string) => void }
+type Props = { events: DayEvent[]; onLog: (text: string) => void }
 
 const BANDS = [5, 15, 30, 60]
-const PADDING = { left: 412, top: 40, right: 40, bottom: 40 }
+// Frei bleibender Kartenausschnitt: neben dem Einsatzfenster (PC) bzw. darüber (kleine Geräte)
+const PADDING_WIDE = { left: 445, top: 40, right: 124, bottom: 40 }
+const paddingNarrow = () => ({ left: 0, top: 90, right: 0, bottom: Math.round((window.innerHeight - 56) * 0.45) })
 
-export function MissionMap({ openedAt, events, onLog }: Props) {
+export function MissionMap({ events, onLog }: Props) {
   const { resolvedTheme } = useTheme()
   const theme = resolvedTheme === "light" ? "light" : "dark"
   const mapRef = useRef<MapHandle>(null)
+  const wide = useMediaQuery("(min-width: 1024px)")
+  const padding = useMemo(() => (wide ? PADDING_WIDE : paddingNarrow()), [wide])
 
-  const [base, setBase] = useState<BaseLayer>("topo")
+  const [base, setBase] = useState<BaseLayer>("qgis")
   const [overlays, setOverlays] = useState<Overlays>({ hillshade: true, route: true, huts: true, terrain: true })
-  const [huts, setHuts] = useState<Hut[]>(HUTS)
   const [pins, setPins] = useState<Pin[]>([])
   const [tool, setTool] = useState<Tool>(null)
   const [selected, setSelected] = useState<LngLat | null>(null)
   const [view, setView] = useState({ bearing: 0, pitch: 0 })
   const [info, setInfo] = useState<Info | null>(null)
-  const [panelTab, setPanelTab] = useState<PanelTab>("lage")
+  const [attribution, setAttribution] = useState(false)
+  const activeHut = info?.kind === "hut" ? info.name : null
+  const [panelTab, setPanelTab] = useState<PanelTab>("info")
+  const [openEvent, setOpenEvent] = useState<DayEvent | null>(null)
   const [alarmCard, setAlarmCard] = useState(false)
   const [alarmed, setAlarmed] = useState<Record<string, AlarmStatus>>({})
+  const membersAlarmed = Object.keys(alarmed).length > 0
   const timers = useRef<number[]>([])
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
+  const logRef = useRef(onLog)
+  logRef.current = onLog
 
-  // Alarmierung: Rückmeldung „Komme“ trifft nach einigen Sekunden ein (simuliert)
-  const alarm = (name: string) => {
-    setAlarmed((a) => ({ ...a, [name]: "alarmiert" }))
-    onLog(`Alarmiert: ${name}`)
-    const i = RESCUERS.findIndex((r) => r.name === name)
-    const delay = 3000 + ((i * 2371) % 7000)
+  // Alle weiteren Mitglieder gemeinsam alarmieren; Rückmeldungen treffen nach und nach ein (simuliert)
+  const alarmMembers = () => {
+    setAlarmCard(true)
+    setInfo(null)
+    setSelected(null)
+    if (membersAlarmed) return
+    setAlarmed(Object.fromEntries(MEMBERS.map((m) => [m.name, "alarmiert"])))
+    onLog(`${MEMBERS.length} weitere Bergwachtmitglieder nachalarmiert`)
+    const replies = MEMBERS.filter((_, i) => i % 4 !== 3)
+    replies.forEach((m, i) => {
+      const delay = 2500 + ((i * 2371) % 9000)
+      timers.current.push(window.setTimeout(() => setAlarmed((a) => ({ ...a, [m.name]: "komme" })), delay))
+    })
     timers.current.push(
-      window.setTimeout(() => {
-        setAlarmed((a) => ({ ...a, [name]: "komme" }))
-        onLog(`Rückmeldung: ${name} kommt`)
-      }, delay),
+      window.setTimeout(() => logRef.current(`Rückmeldungen: ${replies.length} kommen, ${MEMBERS.length - replies.length} noch offen`), 12000),
     )
+  }
+
+  const call = (name: string) => onLog(`Anruf: ${name}`)
+
+  /** Hütte hervorheben, hinfliegen und Infos unten einblenden */
+  const showHut = (name: string) => {
+    const place = PLACES.find((x) => x.name === name)
+    if (!place) return
+    setSelected(null)
+    setAlarmCard(false)
+    setInfo({ kind: "hut", name })
+    setOverlays((o) => ({ ...o, huts: true }))
+    mapRef.current?.flyTo(place.lngLat)
   }
 
   const [reachOpt, setReachOpt] = useState({ minutes: 30, night: true })
@@ -115,32 +145,20 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
     setSelected(p)
   }
 
-  const setHutStatus = (name: string, status: HutStatus) => {
-    setHuts((hs) => hs.map((h) => (h.name === name ? { ...h, status } : h)))
-    onLog(`${name}: ${status === "offen" ? "wieder offen" : status === "erreicht" ? "erreicht, kein Hinweis" : "Hinweis eingegangen"}`)
-  }
-
-  const focus = (name: string) => {
-    const p = PLACES.find((x) => x.name === name)
-    if (p) {
-      mapRef.current?.flyTo(p.lngLat)
-      setSelected(p.lngLat)
-    }
-  }
-
   return (
-    <div className="relative h-[calc(100vh-56px)] min-h-[760px] overflow-hidden bg-background">
+    <div className="relative h-[calc(100dvh-56px)] overflow-hidden bg-background">
       <MapCanvas
         ref={mapRef}
         theme={theme}
         base={base}
         overlays={overlays}
-        huts={huts}
+        huts={HUTS}
+        activeHut={activeHut}
         pins={pins}
         selected={selected}
         reach={reach}
         crosshair={tool !== null}
-        padding={PADDING}
+        padding={padding}
         onMapClick={onMapClick}
         onStartClick={() => (setInfo({ kind: "start" }), setSelected(null))}
         onHutClick={(name) => (setInfo({ kind: "hut", name }), setSelected(null))}
@@ -148,7 +166,7 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
       />
 
       {/* Suche (oben links) */}
-      <div className="absolute top-2 left-2 z-30 w-[407px]">
+      <div className="absolute top-3 right-[146px] left-3 z-30 lg:right-auto lg:w-[421px]">
         <SearchDock
           onPick={(p, label) => {
             mapRef.current?.flyTo(p)
@@ -158,38 +176,38 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
         />
       </div>
 
-      {/* Einsatzfenster */}
-      <div className="absolute top-[88px] bottom-4 left-4 z-10 flex w-[380px] flex-col">
+      {/* Einsatzfenster: auf dem PC immer vollständig sichtbar, auf kleinen Geräten unten */}
+      <FitHeight sticky min={wide ? 0.7 : 1} className="absolute inset-x-3 bottom-3 z-10 h-[45%] lg:top-[92px] lg:right-auto lg:h-auto lg:w-[421px]">
         <MissionPanel
-          openedAt={openedAt}
           tab={panelTab}
           onTab={setPanelTab}
-          alarmed={alarmed}
-          onAlarmForces={() => {
-            setAlarmCard(true)
-            setPanelTab("kraefte")
-          }}
-          huts={huts}
+          membersAlarmed={membersAlarmed}
+          onAlarmMembers={alarmMembers}
+          huts={HUTS}
+          activeHut={activeHut}
+          onShowHut={showHut}
           pins={pins}
-          events={events}
-          onHutStatus={setHutStatus}
-          onFocus={focus}
           onFocusPin={(p) => {
             mapRef.current?.flyTo(p.lngLat)
             setSelected(p.lngLat)
           }}
+          events={events}
+          onOpenEvent={setOpenEvent}
+          onCall={call}
         />
-      </div>
+      </FitHeight>
+
+      <MessageDialog event={openEvent} onClose={() => setOpenEvent(null)} />
 
       {/* Einsatzkräfte alarmieren – rechts neben dem Einsatzfenster */}
       {alarmCard && (
-        <div className="absolute top-[88px] left-[412px] z-20">
-          <AlarmForcesCard alarmed={alarmed} onAlarm={alarm} onClose={() => setAlarmCard(false)} />
-        </div>
+        <FitHeight min={wide ? 0.7 : 0.4} className="absolute inset-x-3 top-[92px] bottom-3 z-20 lg:right-3 lg:left-[445px]" innerClassName="items-start">
+          <AlarmForcesCard alarmed={alarmed} onClose={() => setAlarmCard(false)} />
+        </FitHeight>
       )}
 
       {/* Werkzeuge (oben rechts) */}
-      <div className="absolute top-2 right-2 z-10 flex gap-4 rounded-[19px] border border-border bg-card/95 p-4 shadow-lg backdrop-blur">
+      <div className="absolute top-3 right-3 z-10 flex gap-4 rounded-[19px] border border-border bg-card/95 p-4 shadow-lg backdrop-blur">
         <ToolMenu
           tool={tool}
           setTool={setTool}
@@ -201,7 +219,8 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
 
       {/* Hinweis zum aktiven Werkzeug */}
       {tool && (
-        <div className="absolute top-4 left-[calc(50%+206px)] z-10 flex -translate-x-1/2 items-center gap-3 rounded-full border border-border bg-card/95 py-1.5 pr-1.5 pl-4 text-sm shadow-lg backdrop-blur">
+        <div className="pointer-events-none absolute inset-x-3 top-[92px] z-10 flex justify-center lg:top-3 lg:right-[146px] lg:left-[445px]">
+        <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-border bg-card/95 py-1.5 pr-1.5 pl-4 text-sm shadow-lg backdrop-blur">
           {tool === "pin"
             ? "Klicke auf die Karte, um einen Hinweis zu setzen"
             : `Klicke auf die Karte: Erreichbarkeit in ${reachOpt.minutes} min${reachOpt.night ? " (Nacht)" : ""}`}
@@ -209,10 +228,11 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
             Abbrechen <kbd className="ml-1 text-[10px] text-muted-foreground">Esc</kbd>
           </Button>
         </div>
+        </div>
       )}
 
       {/* Unten Mitte: Punkt-Info & Erreichbarkeit */}
-      <div className="pointer-events-none absolute right-20 bottom-9 left-[412px] z-10 flex flex-col items-center gap-2">
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex lg:right-[70px] lg:left-[445px] lg:z-10 flex-col items-center gap-2">
         {reach && (
           <ReachLegend
             reach={reach}
@@ -224,7 +244,7 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
             }}
           />
         )}
-        {info && <InfoCard info={info} huts={huts} onClose={() => setInfo(null)} onCall={(n) => onLog(`Anruf: ${n}`)} />}
+        {info && <InfoCard info={info} onClose={() => setInfo(null)} onCall={call} />}
         {selected && !info && (
           <PointCard
             p={selected}
@@ -237,7 +257,7 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
       </div>
 
       {/* Kartensteuerung (unten rechts) */}
-      <div className="absolute right-4 bottom-10 z-10 flex flex-col gap-1 rounded-[14px] border border-border bg-card/95 p-1 shadow-lg backdrop-blur">
+      <div className="absolute right-3 bottom-[calc(45%+24px)] z-10 flex flex-col gap-1 lg:bottom-14 rounded-[14px] border border-border bg-card/95 p-1 shadow-lg backdrop-blur">
         <MapButton label="Hineinzoomen" onClick={() => mapRef.current?.zoomBy(1)}>
           <Plus className="size-4" strokeWidth={1.5} />
         </MapButton>
@@ -250,7 +270,7 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
         <MapButton label="Ansicht nach rechts drehen" disabled={view.pitch <= 5} onClick={() => mapRef.current?.rotateBy(30)}>
           <RotateCw className="size-4" strokeWidth={1.5} />
         </MapButton>
-        <MapButton label="Nach Norden ausrichten" onClick={() => mapRef.current?.resetNorth()}>
+        <MapButton label="Nach Norden ausrichten" disabled={view.pitch <= 5} onClick={() => mapRef.current?.resetNorth()}>
           <svg width="16" height="16" viewBox="0 0 16 16" style={{ transform: `rotate(${-view.bearing}deg)` }}>
             <path d="M8 1.5 11 8H5z" className="fill-alarm" />
             <path d="M8 14.5 5 8h6z" className="fill-muted-foreground" />
@@ -262,9 +282,25 @@ export function MissionMap({ openedAt, events, onLog }: Props) {
         >
           <span className="text-[11px] font-semibold">{view.pitch > 5 ? "2D" : "3D"}</span>
         </MapButton>
-        <MapButton label="Startpunkt zeigen" onClick={() => mapRef.current?.flyTo(START.lngLat, 15)}>
-          <LocationIcon size={16} />
-        </MapButton>
+      </div>
+
+      {/* Kartenquellen: mittig unter der Kartensteuerung, Text erst nach Klick */}
+      <div className="absolute right-3 bottom-3 z-20 flex w-[46px] justify-center max-lg:right-auto max-lg:bottom-[calc(45%+20px)] max-lg:left-3">
+        {attribution && (
+          <p className="absolute right-[43px] bottom-0 max-lg:right-auto max-lg:left-[43px] flex min-h-7 w-max max-w-[min(420px,70vw)] items-center rounded-[10px] border border-border bg-card px-2.5 py-1 text-[11px] leading-4 text-card-foreground shadow-lg">
+            {ATTRIBUTION[base]}
+          </p>
+        )}
+        <Button
+          variant="outline"
+          size="icon-sm"
+          className="size-7 rounded-full bg-card shadow-lg dark:bg-card"
+          aria-label="Kartenquellen"
+          aria-expanded={attribution}
+          onClick={() => setAttribution((v) => !v)}
+        >
+          <InfoIcon className="size-4" strokeWidth={1.5} />
+        </Button>
       </div>
     </div>
   )
@@ -467,6 +503,7 @@ function LayerMenu({
           <RadioGroup value={base} onValueChange={(v) => setBase(v as BaseLayer)} className="gap-2">
             {(
               [
+                ["qgis", "Einsatzkarte", "eigene Karte aus QGIS"],
                 ["topo", "Topografie", "basemap.de (amtlich)"],
                 ["otm", "Topo mit Höhenlinien", "OpenTopoMap"],
                 ["dop", "Luftbild", "DOP 40 cm, Bayern"],
@@ -532,7 +569,7 @@ function PointCard({
   const desc = describe(p, PLACES)
 
   return (
-    <div className="pointer-events-auto flex w-[640px] flex-col gap-3 rounded-[10px] border border-border bg-card/95 p-4 shadow-xl backdrop-blur">
+    <div className="pointer-events-auto flex w-full max-w-[640px] flex-col gap-3 rounded-[10px] border border-border bg-card/95 p-4 shadow-xl backdrop-blur">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm leading-5 font-medium">{desc}</p>
@@ -545,7 +582,7 @@ function PointCard({
           <X className="size-3.5" />
         </Button>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-1 items-center gap-2 rounded-md bg-muted px-3 py-1.5">
           <span className="text-[10px] tracking-[0.4px] text-muted-foreground uppercase">UTM</span>
           <span className="font-mono text-sm whitespace-nowrap tabular-nums">{utm}</span>
@@ -586,7 +623,7 @@ function ReachLegend({
   const bands = BANDS.filter((b) => b <= reach.minutes)
   const alphas = [0.6, 0.42, 0.28, 0.18]
   return (
-    <div className="pointer-events-auto flex w-[640px] items-center gap-4 rounded-[10px] border border-border bg-card/95 px-4 py-3 shadow-xl backdrop-blur">
+    <div className="pointer-events-auto flex w-full max-w-[640px] items-center gap-4 rounded-[10px] border border-border bg-card/95 px-4 py-3 shadow-xl backdrop-blur">
       <div className="min-w-0 flex-1">
         <p className="text-sm leading-5 font-medium">
           Erreichbar in {reach.minutes} min{reach.night ? " · Nacht" : ""}
@@ -649,7 +686,7 @@ function MapButton({
 
 /* ---------------------------------------- Startpunkt, Hütten, abgesuchte Gebiete */
 
-function InfoCard({ info, huts, onClose, onCall }: { info: Info; huts: Hut[]; onClose: () => void; onCall: (name: string) => void }) {
+function InfoCard({ info, onClose, onCall }: { info: Info; onClose: () => void; onCall: (name: string) => void }) {
   let title: string
   let sub: string
   let body: React.ReactNode
@@ -669,18 +706,20 @@ function InfoCard({ info, huts, onClose, onCall }: { info: Info; huts: Hut[]; on
     )
   } else if (info.kind === "hut") {
     const h = HUT_INFO[info.name]
-    const status = huts.find((x) => x.name === info.name)
+    const status = HUTS.find((x) => x.name === info.name)
     title = info.name
     sub = status?.result ?? status?.note ?? ""
     body = (
       <div className="flex items-end gap-6">
         <dl className="grid flex-1 grid-cols-[110px_1fr] gap-x-4 gap-y-1 text-sm leading-5">
-          <dt className="text-muted-foreground">Öffnungszeiten</dt>
-          <dd>{h.hours}</dd>
-          <dt className="text-muted-foreground">Besitzer</dt>
-          <dd>{h.owner}</dd>
+          <dt className="text-muted-foreground">Hüttenwirt</dt>
+          <dd>{h.host}</dd>
           <dt className="text-muted-foreground">Telefon</dt>
           <dd className="tabular-nums">{h.phone}</dd>
+          <dt className="text-muted-foreground">Öffnungszeiten</dt>
+          <dd>{h.hours}</dd>
+          <dt className="text-muted-foreground">Notizen</dt>
+          <dd>{h.notes}</dd>
         </dl>
         <Tooltip>
           <TooltipTrigger
@@ -707,7 +746,7 @@ function InfoCard({ info, huts, onClose, onCall }: { info: Info; huts: Hut[]; on
   }
 
   return (
-    <div className="pointer-events-auto flex w-[640px] flex-col gap-3 rounded-[10px] border border-border bg-card/95 p-4 shadow-xl backdrop-blur">
+    <div className="pointer-events-auto flex w-full max-w-[640px] flex-col gap-3 rounded-[10px] border border-border bg-card/95 p-4 shadow-xl backdrop-blur">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm leading-5 font-medium">{title}</p>

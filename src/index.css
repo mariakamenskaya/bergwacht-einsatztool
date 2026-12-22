@@ -6,6 +6,10 @@
 /* .light erzwingt innerhalb des Dark Mode helle Tokens (z. B. Alarm-Dialog) */
 @custom-variant dark (&:is(.dark *):not(:is(.light, .light *)));
 
+/* Niedrige PC-Fenster (Laptop): dichtere Abstände, damit alles ohne Scrollen sichtbar ist */
+@custom-variant short (@media (min-width: 1024px) and (max-height: 942px));
+@custom-variant short-dash (@media (min-width: 1024px) and (max-height: 1015px));
+
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;

@@ -1,8 +1,10 @@
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ChevronDown } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ThemeToggle } from "@/components/theme-toggle"
 import logo from "@/assets/figma/logo.png"
-import avatar from "@/assets/figma/avatar.png"
 
 export const NAV = [
   { id: "uebersicht", label: "Übersicht" },
@@ -19,10 +21,10 @@ export function Topbar({ value, onChange }: Props) {
     <header className="sticky top-0 z-20 grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-border/60 bg-background px-4">
       <div className="flex items-center gap-4">
         <img src={logo} alt="" className="h-8 w-auto" />
-        <span className="text-sm leading-5 font-semibold tracking-[0.84px]">BERGWACHT RAMSAU</span>
+        <span className="text-sm leading-5 font-semibold tracking-[0.84px] whitespace-nowrap max-xl:hidden">BERGWACHT RAMSAU</span>
       </div>
 
-      <Tabs value={value} onValueChange={(v) => onChange(String(v))}>
+      <Tabs value={value} onValueChange={(v) => onChange(String(v))} className="max-lg:hidden">
         <TabsList variant="line" className="gap-5">
           {NAV.map((n) => (
             <TabsTrigger key={n.id} value={n.id} className="px-2.5 uppercase">
@@ -32,11 +34,26 @@ export function Topbar({ value, onChange }: Props) {
         </TabsList>
       </Tabs>
 
+      {/* Schmale Fenster: Navigation als Menü */}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" className="gap-1.5 uppercase lg:hidden" />}>
+          {NAV.find((n) => n.id === value)?.label}
+          <ChevronDown className="size-4" strokeWidth={1.5} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="center" className="w-48">
+          {NAV.map((n) => (
+            <DropdownMenuItem key={n.id} onClick={() => onChange(n.id)}>
+              {n.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
       <div className="flex items-center justify-end gap-2">
         <ThemeToggle />
-        <Avatar className="size-8">
-          <AvatarImage src={avatar} alt="Einsatzleiter" />
-          <AvatarFallback>EL</AvatarFallback>
+        {/* Neutraler Avatar: Initialen des angemeldeten Einsatzleiters (Andreas Punz) */}
+        <Avatar className="size-8" title="Andreas Punz · Einsatzleiter">
+          <AvatarFallback className="text-xs font-medium">AP</AvatarFallback>
         </Avatar>
       </div>
     </header>

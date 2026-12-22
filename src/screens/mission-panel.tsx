@@ -1,314 +1,282 @@
+import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Eyebrow } from "@/components/dashboard-card"
-import { WxBadge } from "@/screens/dashboard"
-import { FORCES, FORECAST, MEANS, MISSION, RESCUERS, type Force, type ForecastRow, type Hut, type HutStatus } from "@/data/mission"
-import { fmtTemp, tempLevel, windLevel, type WxLevel } from "@/lib/weather"
-import { useState } from "react"
-import type { DayEvent } from "@/data/mock"
+import { PhoneButton } from "@/components/phone-button"
+import { QualBadge } from "@/components/qual-badge"
 import type { Pin } from "@/components/map/map-canvas"
+import { ALARM_EVENT, DUTY_TEAM, FORECAST, HISTORY, MEANS, MEMBERS, MISSION, type ForecastRow, type Hut, type Person } from "@/data/mission"
+import type { DayEvent } from "@/data/mock"
+import { tempLevel, windLevel, type WxLevel } from "@/lib/weather"
 import { cn } from "@/lib/utils"
+import { WxBadge } from "@/screens/dashboard"
 
-export type PanelTab = "lage" | "kraefte" | "mittel" | "huetten" | "verlauf"
-export type AlarmStatus = "alarmiert" | "komme"
+export type PanelTab = "info" | "kraefte" | "mittel" | "huetten" | "wetter" | "verlauf"
 
-type Props = {
-  openedAt: string
-  tab: PanelTab
-  onTab: (t: PanelTab) => void
-  alarmed: Record<string, AlarmStatus>
-  onAlarmForces: () => void
-  huts: Hut[]
-  pins: Pin[]
-  events: DayEvent[]
-  onHutStatus: (name: string, status: HutStatus) => void
-  onFocus: (name: string) => void
-  onFocusPin: (pin: Pin) => void
-}
-
-/** Vorgeschichte vor der Alarmierung (Polizei / Angehörige) */
-const HISTORY: DayEvent[] = [
-  { time: "21:05", text: "Polizei erreicht keine Hütte entlang der Route" },
-  { time: "20:55", text: "Alpine Einsatzgruppe übernimmt, ruft Hütten an" },
-  { time: "20:30", text: "Mutter meldet beide bei der Polizei als vermisst" },
-  { time: "06:40", text: "Letzter Kontakt: WhatsApp an die Mutter aus dem Zug" },
+const TABS: { id: PanelTab; label: string }[] = [
+  { id: "info", label: "Info" },
+  { id: "kraefte", label: "Kräfte" },
+  { id: "mittel", label: "Mittel" },
+  { id: "huetten", label: "Hütten" },
+  { id: "wetter", label: "Wetter" },
+  { id: "verlauf", label: "Verlauf" },
 ]
 
-const FORCE_DOT: Record<Force["state"], string> = {
-  bereit: "bg-status-2",
-  läuft: "bg-status-2 animate-pulse",
-  unterwegs: "bg-amber-400",
-  eingeschränkt: "bg-alarm",
+type Props = {
+  tab: PanelTab
+  onTab: (t: PanelTab) => void
+  /** Weitere Mitglieder wurden bereits nachalarmiert */
+  membersAlarmed: boolean
+  onAlarmMembers: () => void
+  huts: Hut[]
+  activeHut: string | null
+  onShowHut: (name: string) => void
+  pins: Pin[]
+  onFocusPin: (pin: Pin) => void
+  events: DayEvent[]
+  onOpenEvent: (e: DayEvent) => void
+  onCall: (name: string) => void
 }
 
-/** Einsatzfenster: alles, was der EL zum Einsatz auf einen Blick braucht. */
-export function MissionPanel({ openedAt, tab, onTab, alarmed, onAlarmForces, huts, pins, events, onHutStatus, onFocus, onFocusPin }: Props) {
-  const pending = RESCUERS.filter((r) => alarmed[r.name] === "alarmiert")
-  const coming = RESCUERS.filter((r) => alarmed[r.name] === "komme")
+const smallButton = "h-6 rounded-md bg-background px-2 text-xs"
 
+/** Einsatzfenster (Figma „Einsatzfenster/ … mit Kopf V2“): Kopf mit AEG-Kontakt und sechs Tabs. */
+export function MissionPanel(p: Props) {
   return (
-    <section className="flex max-h-full min-h-0 flex-col overflow-hidden rounded-[10px] border border-border bg-card/95 text-card-foreground shadow-xl backdrop-blur">
-      <header className="flex flex-col gap-3 border-b border-border p-4">
-        {/* Alarm-Banner wie Figma */}
-        <div className="flex items-center justify-between rounded-[10px] bg-wx-danger px-2.5 py-3 text-xs leading-4 whitespace-nowrap text-white">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold">Aktiver Einsatz</span>
-            <span>seit {openedAt}</span>
-          </div>
+    <section className="flex min-h-0 w-full flex-col overflow-hidden rounded-[10px] border border-border bg-card text-card-foreground shadow-xl">
+      <header className="flex shrink-0 flex-col gap-3 p-4 short:gap-2 short:p-3">
+        <div className="flex items-center justify-between rounded-[10px] bg-wx-danger px-2.5 py-3 text-xs leading-4 whitespace-nowrap text-white short:py-2">
+          <span className="font-semibold">Aktiver Einsatz</span>
           <span>{MISSION.number}</span>
         </div>
         <h2 className="text-base leading-6 font-semibold">{MISSION.title}</h2>
         <div className="flex gap-4">
-          <Button variant="outline" size="sm" className="h-7 rounded-md px-2.5 text-xs" onClick={onAlarmForces}>
-            Einsatzkräfte alarmieren
+          <Button variant="outline" size="xs" className={smallButton} onClick={() => p.onOpenEvent(ALARM_EVENT)}>
+            Einsatz öffnen
           </Button>
-          <Button variant="outline" size="sm" className="h-7 rounded-md px-2.5 text-xs">
+          <Button variant="outline" size="xs" className={smallButton}>
             Suchaktion planen
           </Button>
         </div>
+        <Section title="Alarmiert von">
+          <PersonRow person={MISSION.alarmedBy} onCall={p.onCall} />
+        </Section>
       </header>
 
-      <Tabs value={tab} onValueChange={(v) => onTab(v as PanelTab)} className="min-h-0 flex-1 gap-0">
-        <TabsList variant="line" className="w-full justify-start gap-1 border-b border-border px-3">
-          <TabsTrigger value="lage" className="flex-none px-2">Lage</TabsTrigger>
-          <TabsTrigger value="kraefte" className="flex-none px-2">Kräfte</TabsTrigger>
-          <TabsTrigger value="mittel" className="flex-none px-2">Mittel</TabsTrigger>
-          <TabsTrigger value="huetten" className="flex-none px-2">Hütten</TabsTrigger>
-          <TabsTrigger value="verlauf" className="flex-none px-2">Verlauf</TabsTrigger>
+      <Tabs value={p.tab} onValueChange={(v) => p.onTab(v as PanelTab)} className="min-h-0 flex-1 gap-0">
+        <TabsList variant="line" className="h-[30px]! w-full shrink-0 justify-between gap-1 border-y max-lg:overflow-x-auto max-lg:overflow-y-hidden max-lg:[scrollbar-width:none] border-border px-4 py-0">
+          {TABS.map((t) => (
+            <TabsTrigger key={t.id} value={t.id} className="h-full flex-none px-2.5 after:bottom-0! after:h-px!">
+              {t.label}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
-        <ScrollArea className="min-h-0 flex-1">
-          <TabsContent value="lage" className="flex flex-col gap-5 p-4">
-            <div className="flex flex-col gap-2">
-              <Eyebrow>Vermisste</Eyebrow>
-              {MISSION.persons.map((p) => (
-                <div key={p.label} className="flex items-center gap-3">
-                  <span className="grid size-8 place-items-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
-                    {p.initials}
-                  </span>
-                  <div className="text-sm leading-5">
-                    <p className="font-medium">{p.label}</p>
-                    <p className="text-xs text-muted-foreground">{p.detail} · Foto & Kleidung angefragt</p>
-                  </div>
-                </div>
+        <div data-fit-scroll className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+          <TabsContent value="info" data-fit-content={p.tab === "info" ? "" : undefined} className={cn("flex flex-col gap-5 p-4 short:gap-3 short:p-3", p.tab !== "info" && "hidden")}>
+            <Section title="Melder">
+              <PersonRow person={MISSION.reporter} onCall={p.onCall} />
+            </Section>
+            <Section title="Vermisste Personen">
+              {MISSION.persons.map((x) => (
+                <PersonRow key={x.name} person={x} onCall={p.onCall} />
               ))}
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Eyebrow>Geplante Tour</Eyebrow>
-              <button
-                type="button"
-                className="text-left text-sm leading-5 font-medium underline-offset-4 hover:underline"
-                onClick={() => onFocus("Mittelspitze")}
-              >
-                {MISSION.tour}
-              </button>
-              <p className="text-xs leading-4 text-muted-foreground">Anreise: {MISSION.arrival}</p>
-            </div>
-
-            <Conditions />
-
-            {pins.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <Eyebrow>Hinweise</Eyebrow>
-                {pins.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => onFocusPin(p)}
-                    className="flex items-center gap-2 rounded-md px-1 py-1 text-left text-sm hover:bg-muted"
-                  >
-                    <span className="size-2.5 rotate-45 rounded-[2px] bg-sky-500" />
-                    {p.label}
-                  </button>
-                ))}
+            </Section>
+            <Section title="Geplante Tour">
+              <div className="flex flex-col gap-2.5 short:gap-1">
+                <p className="text-sm leading-5 font-medium">{MISSION.tour}</p>
+                <Lines lines={MISSION.tourNotes} />
               </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="kraefte" className="flex flex-col gap-1 p-2">
-            {Object.keys(alarmed).length > 0 && (
-              <div className="flex flex-col gap-4 border-b border-border px-2 pt-2 pb-4">
-                <AlarmGroup title={`Alarmiert (${pending.length})`} people={pending} state="alarmiert" />
-                <AlarmGroup title={`Komme (${coming.length})`} people={coming} state="komme" />
-              </div>
-            )}
-            {FORCES.map((f) => (
-              <div key={f.name} className="flex items-start gap-3 rounded-md px-2 py-2">
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", FORCE_DOT[f.state])} />
-                <div className="min-w-0 flex-1 text-sm leading-5">
-                  <div className="flex items-center gap-2">
-                    <p className="font-medium">{f.name}</p>
-                    <Badge variant="secondary" className="ml-auto h-5">{f.state}</Badge>
-                  </div>
-                  <p className="text-xs leading-4 text-muted-foreground">{f.detail}</p>
-                </div>
-              </div>
-            ))}
-          </TabsContent>
-
-          <TabsContent value="mittel" className="flex flex-col gap-1 p-2">
-            {MEANS.map((f) => (
-              <div key={f.name} className="flex items-start gap-3 rounded-md px-2 py-2">
-                <span className="mt-1.5 size-2 shrink-0 rounded-full bg-status-2" />
-                <div className="min-w-0 flex-1 text-sm leading-5">
-                  <div className="flex items-center gap-2">
-                    <p className="font-medium">{f.name}</p>
-                    <Badge variant="secondary" className="ml-auto h-5">{f.state}</Badge>
-                  </div>
-                  <p className="text-xs leading-4 text-muted-foreground">{f.detail}</p>
-                </div>
-              </div>
-            ))}
-          </TabsContent>
-
-          <TabsContent value="huetten" className="flex flex-col gap-1 p-2">
-            <p className="px-2 pt-1 pb-2 text-xs leading-4 text-muted-foreground">
-              Nicht erreichte Hütten bleiben im Lagebild offen, bis jemand dort erreicht wurde.
-            </p>
-            {huts.map((h) => (
-              <div key={h.name} className="flex flex-col gap-2 rounded-md px-2 py-2 hover:bg-muted/50">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "size-2.5 shrink-0 rounded-full",
-                      h.status === "offen" ? "bg-amber-400" : h.status === "erreicht" ? "bg-status-2" : "bg-sky-500",
-                    )}
-                  />
-                  <button type="button" className="text-sm font-medium hover:underline" onClick={() => onFocus(h.name)}>
-                    {h.name}
-                  </button>
-                  <span className="ml-auto text-xs text-muted-foreground">{h.note}</span>
-                </div>
-                {h.result && <p className="pl-4.5 text-xs leading-4 text-muted-foreground">{h.result}</p>}
-                <div className="flex gap-1.5 pl-4">
-                  {(["offen", "erreicht", "hinweis"] as const).map((s) => (
-                    <Button
-                      key={s}
-                      size="xs"
-                      variant={h.status === s ? "secondary" : "ghost"}
-                      className={cn("h-6", h.status === s && "ring-1 ring-border")}
-                      onClick={() => onHutStatus(h.name, s)}
-                    >
-                      {s === "offen" ? "offen" : s === "erreicht" ? "erreicht · kein Hinweis" : "Hinweis"}
+            </Section>
+            <Section title="Hinweise">
+              <Lines lines={MISSION.hints} />
+              {p.pins.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {p.pins.map((pin) => (
+                    <Button key={pin.id} variant="outline" size="xs" className={smallButton} onClick={() => p.onFocusPin(pin)}>
+                      <span className="size-2 rotate-45 rounded-[2px] bg-sky-500" />
+                      {pin.label}
                     </Button>
                   ))}
                 </div>
+              )}
+            </Section>
+          </TabsContent>
+
+          <TabsContent value="kraefte" data-fit-content={p.tab === "kraefte" ? "" : undefined} className={cn("flex flex-col gap-6 px-4 pt-4 pb-6 short:gap-4 short:pb-4", p.tab !== "kraefte" && "hidden")}>
+            <div className="flex flex-col gap-2">
+              <p className="text-xs leading-4 font-medium">Dienstmannschaft ({DUTY_TEAM.length})</p>
+              {DUTY_TEAM.map((r) => (
+                <div key={r.name} className="flex h-[22px] items-center gap-6">
+                  <span className="flex w-[172px] items-center gap-2" title={r.status === "komme" ? "Kommt" : "Alarmiert, wartet auf Rückmeldung"}>
+                    <span className={cn("size-2 shrink-0 rounded-full", r.status === "komme" ? "bg-status-2" : "bg-amber-400")} />
+                    <span className="truncate text-sm leading-5">{r.name}</span>
+                  </span>
+                  <span className="flex gap-1">
+                    {r.quals.map((q) => (
+                      <QualBadge key={q} q={q} />
+                    ))}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-xs leading-4 font-medium">Weitere Bergwachtmitglieder ({MEMBERS.length})</p>
+              <Button variant="outline" size="sm" className="h-7 rounded-md bg-background px-2.5 text-xs" onClick={p.onAlarmMembers}>
+                {p.membersAlarmed ? "Rückmeldungen anzeigen" : "Alle nachalarmieren"}
+              </Button>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="mittel" data-fit-content={p.tab === "mittel" ? "" : undefined} className={cn("flex flex-col gap-1 p-2", p.tab !== "mittel" && "hidden")}>
+            {MEANS.map((m) => (
+              <div key={m.name} className="flex gap-3 p-2">
+                <span className="mt-1.5 size-2 shrink-0 rounded-full bg-status-2" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm leading-[22px] font-medium">{m.name}</p>
+                  <p className="text-xs leading-4 text-muted-foreground">{m.detail}</p>
+                </div>
+                <div className="w-24 shrink-0">
+                  <Badge variant="secondary" className="h-[22px] px-2 text-xs">{m.state}</Badge>
+                </div>
               </div>
             ))}
           </TabsContent>
 
-          <TabsContent value="verlauf" className="p-4">
-            <ol className="relative flex flex-col gap-3 border-l border-border pl-4">
-              {[...events.filter((e) => e.time >= "21:48"), ...HISTORY].map((e, i) => (
-                  <li key={i} className="relative text-sm leading-5">
-                    <span className="absolute top-1.5 -left-[21px] size-2 rounded-full border border-border bg-card" />
-                    <span className="mr-2 text-xs text-muted-foreground tabular-nums">{e.time}</span>
-                    {e.text}
-                  </li>
-                ))}
+          <TabsContent value="huetten" data-fit-content={p.tab === "huetten" ? "" : undefined} className={cn("flex flex-col gap-1 p-2", p.tab !== "huetten" && "hidden")}>
+            {p.huts.map((h) => (
+              <div key={h.name} className={cn("flex flex-col gap-2 rounded-md p-2 short:gap-1", p.activeHut === h.name && "bg-muted")}>
+                <div className="flex items-center gap-2">
+                  <span className={cn("size-2.5 shrink-0 rounded-full", h.status === "offen" ? "bg-amber-400" : "bg-status-2")} />
+                  <p className="text-sm leading-5 font-medium">{h.name}</p>
+                  <span className="ml-auto text-xs leading-4 text-muted-foreground">{h.note}</span>
+                </div>
+                <div className="flex flex-col items-start gap-2 pl-[18px] short:flex-row short:items-center short:justify-between">
+                  <p className="text-xs leading-4 text-muted-foreground">{h.result}</p>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className={smallButton}
+                    aria-pressed={p.activeHut === h.name}
+                    aria-label={`${h.name} auf der Karte anzeigen`}
+                    onClick={() => p.onShowHut(h.name)}
+                  >
+                    Auf der Karte anzeigen
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </TabsContent>
+
+          <TabsContent value="wetter" data-fit-content={p.tab === "wetter" ? "" : undefined} className={cn("p-4 short:p-3", p.tab !== "wetter" && "hidden")}>
+            <Forecast />
+          </TabsContent>
+
+          <TabsContent value="verlauf" className={cn("p-4", p.tab !== "verlauf" && "hidden")}>
+            <ol className="flex flex-col gap-1 border-l border-border pl-2">
+              {[...p.events.filter((e) => e.time >= "21:48"), ...HISTORY].map((e, i) => (
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => p.onOpenEvent(e.text === ALARM_EVENT.text ? ALARM_EVENT : e)}
+                    className="flex w-full gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="w-[34px] shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">{e.time}</span>
+                    <span className="text-sm leading-5">{e.text}</span>
+                  </button>
+                </li>
+              ))}
             </ol>
           </TabsContent>
-        </ScrollArea>
+        </div>
       </Tabs>
     </section>
   )
 }
 
-function AlarmGroup({ title, people, state }: { title: string; people: typeof RESCUERS; state: AlarmStatus }) {
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-xs leading-4 font-medium">{title}</p>
-      {people.length === 0 ? (
-        <p className="text-xs leading-4 text-muted-foreground">
-          {state === "alarmiert" ? "Alle haben geantwortet" : "Noch keine Rückmeldung"}
-        </p>
-      ) : (
-        people.map((p) => (
-          <div key={p.name} className="flex items-center gap-2 text-sm leading-5">
-            <span
-              className={cn(
-                "size-2 shrink-0 rounded-full",
-                state === "komme" ? "bg-status-2" : "animate-pulse bg-amber-400",
-              )}
-            />
-            <span className="w-[150px] truncate">{p.name}</span>
-            <span className="flex gap-1">
-              {p.quals.map((q) => (
-                <Badge key={q} variant="secondary" className="h-5 px-1.5 text-[11px]">{q}</Badge>
-              ))}
-            </span>
-          </div>
-        ))
-      )}
+    <div className="flex flex-col gap-3 short:gap-1.5">
+      <Eyebrow>{title}</Eyebrow>
+      {children}
     </div>
   )
 }
 
-/* ---------------------------------------------- Bedingungen am Einsatzort */
+function Lines({ lines }: { lines: string[] }) {
+  return (
+    <div className="text-xs leading-4">
+      {lines.map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+    </div>
+  )
+}
+
+/** Person mit Telefonnummer; in niedrigen Fenstern steht die Nummer rechts statt darunter */
+function PersonRow({ person, onCall }: { person: Person; onCall: (name: string) => void }) {
+  return (
+    <div className="flex gap-3">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-medium text-muted-foreground">{person.initials}</span>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 short:flex-row short:items-center short:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm leading-5 font-medium">{person.name}</p>
+          <p className="text-xs leading-4 text-muted-foreground">{person.detail}</p>
+        </div>
+        <PhoneButton name={person.name} phone={person.phone} onCall={onCall} />
+      </div>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- Wetter */
 
 const cell = (value: string, level: WxLevel) =>
   level ? <WxBadge level={level}>{value}</WxBadge> : <span className="pl-2">{value}</span>
 const wind = (w: ForecastRow["wind"]) => (w ? `${w.speed} ${w.dirLabel}` : "–")
+const temp = (t: number) => t.toLocaleString("de-DE", { maximumFractionDigits: 1 })
 
-function Conditions() {
+function Forecast() {
   const [station, setStation] = useState(FORECAST[0].name)
   const s = FORECAST.find((f) => f.name === station)!
   return (
     <div className="flex flex-col gap-2">
-      <Eyebrow>Lage</Eyebrow>
-      <p className="text-xs leading-4 text-muted-foreground">Wetterstationen entlang der Route · Prognose der nächsten Stunden</p>
       <div className="flex gap-1">
         {FORECAST.map((f) => (
           <Button
             key={f.name}
             size="xs"
             variant={f.name === station ? "secondary" : "ghost"}
-            className={cn("h-6 px-1.5", f.name === station && "ring-1 ring-border")}
+            className="h-6 rounded-md px-1.5 text-xs"
+            aria-pressed={f.name === station}
             onClick={() => setStation(f.name)}
           >
             {f.name}
           </Button>
         ))}
       </div>
-      <p className="text-xs leading-4 text-muted-foreground tabular-nums">
-        {s.name} · {s.elevation.toLocaleString("de-DE")} m
-      </p>
       <Table className="table-fixed text-xs">
-        <colgroup>
-          <col className="w-[60px]" />
-          <col className="w-[76px]" />
-          <col className="w-[68px]" />
-          <col className="w-[68px]" />
-          <col />
-        </colgroup>
         <TableHeader>
           <TableRow className="bg-muted hover:bg-muted">
-            <TableHead className="h-8 text-xs">Zeit</TableHead>
-            <TableHead className="h-8 pl-4 text-xs">Temp.</TableHead>
-            <TableHead className="h-8 pl-4 text-xs">Wind</TableHead>
-            <TableHead className="h-8 pl-4 text-xs">Böen</TableHead>
-            <TableHead className="h-8 text-xs">Schnee</TableHead>
+            {["Zeit", "Temp. °C", "Wind km/h", "Böen km/h", "Schnee cm"].map((h) => (
+              <TableHead key={h} className="h-8 px-2 text-xs font-medium">{h}</TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
           {s.rows.map((r) => (
-            <TableRow key={r.time}>
-              <TableCell className={cn("py-1.5 tabular-nums", r.time === "jetzt" ? "font-medium" : "text-muted-foreground")}>
-                {r.time}
-              </TableCell>
-              <TableCell className="py-1.5 tabular-nums">{cell(fmtTemp(r.temp), tempLevel(r.temp))}</TableCell>
-              <TableCell className="py-1.5 tabular-nums">{cell(wind(r.wind), windLevel(r.wind?.speed))}</TableCell>
-              <TableCell className="py-1.5 tabular-nums">{cell(wind(r.gust), windLevel(r.gust?.speed))}</TableCell>
-              <TableCell className="py-1.5 tabular-nums">{r.snow != null ? `${r.snow} cm` : "–"}</TableCell>
+            <TableRow key={r.time} className="*:h-[30px] *:px-2 *:py-0 *:tabular-nums">
+              <TableCell className={r.time === "jetzt" ? "font-medium" : "text-muted-foreground"}>{r.time}</TableCell>
+              <TableCell>{cell(temp(r.temp), tempLevel(r.temp))}</TableCell>
+              <TableCell>{cell(wind(r.wind), windLevel(r.wind?.speed))}</TableCell>
+              <TableCell>{cell(wind(r.gust), windLevel(r.gust?.speed))}</TableCell>
+              <TableCell>{r.snow ?? "–"}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
-      <p className="text-[11px] leading-4 text-muted-foreground">Wind und Böen in km/h</p>
     </div>
   )
 }

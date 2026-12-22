@@ -16,13 +16,17 @@ export default function App() {
   const [tab, setTab] = useState(HASH === "#karte" ? "karte" : "uebersicht")
   const [alarm, setAlarm] = useState<AlarmState>(HASH === "#karte" ? "accepted" : HASH === "#alarm" ? "open" : "pending")
   const [events, setEvents] = useState<DayEvent[]>(initialEvents)
-  const [openedAt, setOpenedAt] = useState(HASH === "#karte" ? "21:48" : "")
   const current = NAV.find((n) => n.id === tab)
 
   const log = useCallback(
     (text: string) => setEvents((e) => [{ time: fmtTime(now), text }, ...e]),
     [now],
   )
+
+  // Beim Seitenwechsel immer oben beginnen
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [tab])
 
   // Szenario: Nachalarmierung der ILS um 21:48
   useEffect(() => {
@@ -45,14 +49,14 @@ export default function App() {
   }, [])
 
   return (
-    <div className="min-h-screen min-w-[1280px] bg-background">
+    <div className="min-h-dvh bg-background lg:h-dvh lg:overflow-hidden">
       <Topbar value={tab} onChange={setTab} />
       {tab === "uebersicht" ? (
         <Dashboard onNavigate={setTab} events={events} />
       ) : tab === "karte" && alarm === "accepted" ? (
-        <MissionMap openedAt={openedAt} events={events} onLog={log} />
+        <MissionMap events={events} onLog={log} />
       ) : (
-        <main className="grid min-h-[calc(100vh-56px)] place-items-center">
+        <main className="grid min-h-[calc(100dvh-56px)] place-items-center px-4 text-center">
           <p className="text-sm text-muted-foreground">
             {tab === "karte"
               ? "Kein aktiver Einsatz – die Einsatzkarte öffnet sich über die Alarmierung (Shift + A)"
@@ -68,7 +72,6 @@ export default function App() {
         onCallEnded={(s) => log(`Rückruf Melder (Mutter), ${Math.max(1, Math.round(s / 60))} min`)}
         onOpenMission={() => {
           setAlarm("accepted")
-          setOpenedAt(fmtTime(now))
           log("Einsatz „Vermisstensuche Watzmann“ eröffnet")
           setTab("karte")
         }}
