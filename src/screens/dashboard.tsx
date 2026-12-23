@@ -386,21 +386,19 @@ function WeatherTable({ onPick, onClose }: { onPick: (i: number) => void; onClos
         </TableHeader>
         <TableBody>
           {weatherPoints.map((w, i) => (
-            <TableRow
-              key={w.name}
-              onClick={() => onPick(i)}
-              className="cursor-pointer border-secondary text-sm tabular-nums"
-              title={`${w.name} in der Einzelansicht öffnen`}
-            >
-              <TableCell className="h-9 py-0 pr-0 pl-2 font-semibold">{w.name}</TableCell>
-              <TableCell className="h-9 px-0 py-0">{w.elevation}</TableCell>
-              <TableCell className="h-9 px-0 py-0">{cell(w.temp.toLocaleString("de-DE", { maximumFractionDigits: 1 }), tempLevel(w.temp))}</TableCell>
-              <TableCell className="h-9 px-0 py-0">{cell(wind(w.wind), windLevel(w.wind?.speed))}</TableCell>
-              <TableCell className="h-9 px-0 py-0">{cell(wind(w.gust), windLevel(w.gust?.speed))}</TableCell>
-              <TableCell className="h-9 px-0 py-0">
-                <span className="pl-2">{w.snow ?? "–"}</span>
-              </TableCell>
-            </TableRow>
+            <Tooltip key={w.name}>
+              <TooltipTrigger render={<TableRow onClick={() => onPick(i)} className="cursor-pointer border-secondary text-sm tabular-nums" />}>
+                <TableCell className="h-9 py-0 pr-0 pl-2 font-semibold">{w.name}</TableCell>
+                <TableCell className="h-9 px-0 py-0">{w.elevation}</TableCell>
+                <TableCell className="h-9 px-0 py-0">{cell(w.temp.toLocaleString("de-DE", { maximumFractionDigits: 1 }), tempLevel(w.temp))}</TableCell>
+                <TableCell className="h-9 px-0 py-0">{cell(wind(w.wind), windLevel(w.wind?.speed))}</TableCell>
+                <TableCell className="h-9 px-0 py-0">{cell(wind(w.gust), windLevel(w.gust?.speed))}</TableCell>
+                <TableCell className="h-9 px-0 py-0">
+                  <span className="pl-2">{w.snow ?? "–"}</span>
+                </TableCell>
+              </TooltipTrigger>
+              <TooltipContent>{w.name} in der Einzelansicht öffnen</TooltipContent>
+            </Tooltip>
           ))}
         </TableBody>
       </Table>

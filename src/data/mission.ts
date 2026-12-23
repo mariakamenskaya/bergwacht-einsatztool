@@ -20,14 +20,14 @@ export const PLACES: NamedPlace[] = [
   { name: "Stubenalm", gen: "der Stubenalm", lngLat: [12.9381, 47.5918], elevation: 1150, kind: "Alm" },
   { name: "Mitterkaseralm", gen: "der Mitterkaseralm", lngLat: [12.9361, 47.5823], elevation: 1400, kind: "Alm" },
   { name: "Falzalm", gen: "der Falzalm", lngLat: [12.9313, 47.5768], elevation: 1620, kind: "Alm" },
-  { name: "Watzmannhaus", gen: "des Watzmannhauses", lngLat: [12.9272, 47.5719], elevation: 1930, kind: "Hütte" },
+  { name: "Watzmannhaus", gen: "des Watzmannhauses", lngLat: [12.9338, 47.5708], elevation: 1930, kind: "Hütte" },
   { name: "Hocheck", gen: "des Hochecks", lngLat: [12.9239, 47.5611], elevation: 2651, kind: "Gipfel" },
   { name: "Mittelspitze", gen: "der Mittelspitze", lngLat: [12.9225, 47.5542], elevation: 2713, kind: "Gipfel" },
   { name: "Südspitze", gen: "der Südspitze", lngLat: [12.9167, 47.5469], elevation: 2712, kind: "Gipfel" },
   { name: "Kleiner Watzmann", gen: "des Kleinen Watzmanns", lngLat: [12.9536, 47.5606], elevation: 2307, kind: "Gipfel" },
   { name: "Wimbachgrieshütte", gen: "der Wimbachgrieshütte", lngLat: [12.8936, 47.5508], elevation: 1327, kind: "Hütte" },
   { name: "Wimbachschloss", gen: "des Wimbachschlosses", lngLat: [12.9083, 47.5776], elevation: 937, kind: "Hütte" },
-  { name: "Kührointalm", gen: "der Kührointalm", lngLat: [12.9556, 47.5761], elevation: 1420, kind: "Hütte" },
+  { name: "Kührointalm", gen: "der Kührointalm", lngLat: [12.9612, 47.5708], elevation: 1420, kind: "Hütte" },
   { name: "Blaueishütte", gen: "der Blaueishütte", lngLat: [12.8642, 47.5803], elevation: 1680, kind: "Hütte" },
   { name: "Hochkalter", gen: "des Hochkalters", lngLat: [12.8661, 47.5694], elevation: 2607, kind: "Gipfel" },
   { name: "St. Bartholomä", gen: "von St. Bartholomä", lngLat: [12.9686, 47.5469], elevation: 604, kind: "Ort" },
@@ -37,48 +37,109 @@ const at = (name: string): LngLat => PLACES.find((p) => p.name === name)!.lngLat
 
 const KOENIGSSEE: LngLat = [12.9878, 47.5917]
 
-/** Wie es ab dem Hbf weiterging, ist unbekannt: mögliche Wege zu den Ausgangspunkten (gestrichelt) */
-export const ONWARD: { name: string; coords: LngLat[] }[] = [
-  { name: "Bus 846 zur Wimbachbrücke", coords: [START.lngLat, [12.986, 47.63], at("Ilsank"), [12.945, 47.614], at("Wimbachbrücke")] },
-  { name: "Bus 841 zum Königssee", coords: [START.lngLat, [13.0003, 47.618], [12.9935, 47.605], KOENIGSSEE] },
+export type PossibleRoute = {
+  id: string
+  name: string
+  /** anreise = Weg ab dem Hbf bis zum Ausgangspunkt, tour = Weg am Berg */
+  kind: "anreise" | "tour"
+  /** Einschätzung in Prozent (Beispielwerte), je Abschnitt zusammen 100 */
+  probability: number
+  course: string
+  pro: string
+  contra: string
+  coords: LngLat[]
+}
+
+/** Mögliche Wege der Vermissten. Was sie wirklich gegangen sind, ist unbekannt. Verläufe schematisch. */
+export const POSSIBLE_ROUTES: PossibleRoute[] = [
   {
+    id: "bus-846",
+    name: "Bus 846 zur Wimbachbrücke",
+    kind: "anreise",
+    probability: 65,
+    course: "Berchtesgaden Hbf – Ilsank – Wimbachbrücke",
+    pro: "Endet am Ausgangspunkt der Watzmann-Überschreitung",
+    contra: "Parkplatz Wimbachbrücke und Klamm bereits abgesucht",
+    coords: [START.lngLat, [12.986, 47.63], at("Ilsank"), [12.945, 47.614], at("Wimbachbrücke")],
+  },
+  {
+    id: "bus-841",
+    name: "Bus 841 zum Königssee",
+    kind: "anreise",
+    probability: 25,
+    course: "Berchtesgaden Hbf – Königssee",
+    pro: "Ausgangspunkt für den Weg über Kühroint",
+    contra: "Parkplatz und Seelände Königssee bereits abgesucht",
+    coords: [START.lngLat, [13.0003, 47.618], [12.9935, 47.605], KOENIGSSEE],
+  },
+  {
+    id: "fuss-ilsank",
     name: "Zu Fuß über Ilsank",
+    kind: "anreise",
+    probability: 10,
+    course: "Berchtesgaden Hbf – Ilsank – Wimbachbrücke",
+    pro: "Kein Auto vorhanden, zu Fuß möglich",
+    contra: "Bus fährt zum selben Ziel",
     coords: [START.lngLat, [12.99, 47.6262], [12.975, 47.6215], [12.964, 47.6205], [12.948, 47.6105], at("Wimbachbrücke")],
   },
-]
-
-/** Bus 846 Hbf → Wimbachbrücke */
-export const BUS: LngLat[] = ONWARD[0].coords
-
-/** Watzmann-Überschreitung (geplante Tour laut Angehörigen) */
-export const ROUTE: LngLat[] = [
-  at("Wimbachbrücke"),
-  [12.9335, 47.5985],
-  at("Stubenalm"),
-  at("Mitterkaseralm"),
-  at("Falzalm"),
-  at("Watzmannhaus"),
-  [12.9252, 47.5665],
-  at("Hocheck"),
-  at("Mittelspitze"),
-  at("Südspitze"),
-  [12.908, 47.542],
-  [12.899, 47.5435],
-  at("Wimbachgrieshütte"),
-  [12.9005, 47.566],
-  at("Wimbachschloss"),
-  [12.9215, 47.5975],
-  at("Wimbachbrücke"),
-]
-
-/** Weitere mögliche Routen am Watzmann (schematisch, gestrichelt) */
-export const ROUTE_VARIANTS: { name: string; coords: LngLat[] }[] = [
   {
-    name: "Über Kühroint zum Watzmannhaus",
-    coords: [KOENIGSSEE, [12.978, 47.586], [12.966, 47.58], at("Kührointalm"), [12.945, 47.5745], at("Falzalm")],
+    id: "ueberschreitung",
+    name: "Watzmann-Überschreitung",
+    kind: "tour",
+    probability: 60,
+    course: "Wimbachbrücke – Watzmannhaus – Hocheck – Mittelspitze – Südspitze – Wimbachgries – Wimbachbrücke",
+    pro: "Gewünschte Tour laut Angehörigen",
+    contra: "Genaue Route nicht bekannt",
+    coords: [
+      at("Wimbachbrücke"),
+      [12.9335, 47.5985],
+      at("Stubenalm"),
+      at("Mitterkaseralm"),
+      at("Falzalm"),
+      at("Watzmannhaus"),
+      [12.929, 47.5657],
+      at("Hocheck"),
+      at("Mittelspitze"),
+      at("Südspitze"),
+      [12.908, 47.542],
+      [12.899, 47.5435],
+      at("Wimbachgrieshütte"),
+      [12.9005, 47.566],
+      at("Wimbachschloss"),
+      [12.9215, 47.5975],
+      at("Wimbachbrücke"),
+    ],
   },
-  { name: "Kleiner Watzmann ab Kühroint", coords: [at("Kührointalm"), [12.9555, 47.568], at("Kleiner Watzmann")] },
-  { name: "Wimbachtal bis Wimbachgries", coords: [at("Wimbachbrücke"), [12.9215, 47.5975], at("Wimbachschloss"), [12.9005, 47.566], at("Wimbachgrieshütte")] },
+  {
+    id: "kuehroint",
+    name: "Über Kühroint zum Watzmannhaus",
+    kind: "tour",
+    probability: 20,
+    course: "Königssee – Kührointalm – Falzalm",
+    pro: "Zugang zum Watzmannhaus vom Königssee aus",
+    contra: "Kührointalm erreicht, beide wurden nicht gesehen",
+    coords: [KOENIGSSEE, [12.978, 47.586], [12.968, 47.577], at("Kührointalm"), [12.945, 47.5745], at("Falzalm")],
+  },
+  {
+    id: "wimbachtal",
+    name: "Wimbachtal bis Wimbachgries",
+    kind: "tour",
+    probability: 15,
+    course: "Wimbachbrücke – Wimbachschloss – Wimbachgrieshütte",
+    pro: "Talweg, zugleich Abstieg der Überschreitung",
+    contra: "Wimbachschloss erreicht, beide wurden nicht gesehen",
+    coords: [at("Wimbachbrücke"), [12.9215, 47.5975], at("Wimbachschloss"), [12.9005, 47.566], at("Wimbachgrieshütte")],
+  },
+  {
+    id: "kleiner-watzmann",
+    name: "Kleiner Watzmann ab Kühroint",
+    kind: "tour",
+    probability: 5,
+    course: "Kührointalm – Kleiner Watzmann",
+    pro: "Zweigt vom Weg über Kühroint ab",
+    contra: "Von den Angehörigen nicht genannt",
+    coords: [at("Kührointalm"), [12.9555, 47.568], at("Kleiner Watzmann")],
+  },
 ]
 
 /** Von der Alpinen Einsatzgruppe der Polizei bereits abgesucht (vor Alarmierung der Bergwacht) */
@@ -161,18 +222,46 @@ export const MISSION = {
 
 /* ------------------------------------------------------------- Kräfte & Mittel */
 
-export type AlarmStatus = "alarmiert" | "komme"
+export type AlarmStatus = "alarmiert" | "komme" | "abgesagt"
 export type Rescuer = { name: string; quals: string[] }
 
+/** Text im Tooltip zum Statuspunkt */
+export const replyText = (status: AlarmStatus, reply?: string) =>
+  status === "alarmiert" ? "Alarmiert; noch keine Rückmeldung" : status === "abgesagt" ? "Abgesagt" : reply ? `Kommt; ${reply}` : "Kommt"
+
+export type DutyMember = Rescuer & {
+  status: AlarmStatus
+  /** Rückmeldung „Kommt; …“ wie in Figma „Einsatzfenster/ Kräfte V3“ */
+  reply?: string
+  /** Standort über die Smartphone-App (Beispielposition auf der Anfahrt) */
+  position?: LngLat
+  /** Rückmeldung trifft erst nach dem Öffnen des Tabs „Kräfte“ ein (simuliert) */
+  later?: { status: AlarmStatus; after: number }
+}
+
 /** Dienstmannschaft: bereits alarmiert (wie Figma „Einsatzfenster/ Kräfte V6“) */
-export const DUTY_TEAM: (Rescuer & { status: AlarmStatus })[] = [
+export const DUTY_TEAM: DutyMember[] = [
   { name: "Beckmann, Anna", quals: ["ST", "BR"], status: "alarmiert" },
-  { name: "Dreyer, Annika", quals: ["LR", "BR"], status: "komme" },
-  { name: "Heinrich, Erik", quals: ["DP"], status: "komme" },
+  { name: "Dreyer, Annika", quals: ["LR", "BR"], status: "alarmiert", later: { status: "komme", after: 2000 }, reply: "in 15 Minuten", position: [12.97664, 47.63519] },
+  { name: "Groß, Frieda", quals: ["DP"], status: "alarmiert", later: { status: "abgesagt", after: 2000 } },
+  { name: "Heinrich, Erik", quals: ["DP"], status: "komme", reply: "in 10 Minuten zur Wache", position: [12.9507, 47.61413] },
   { name: "Punz, Andreas (Ich)", quals: ["EL", "LR", "BR"], status: "komme" },
-  { name: "Schneider, Leon", quals: ["EL", "LR", "BR"], status: "komme" },
+  { name: "Schneider, Leon", quals: ["EL", "LR", "BR"], status: "alarmiert", later: { status: "komme", after: 4000 }, reply: "in 15 Minuten", position: [12.9784, 47.61064] },
   { name: "Weber, Anton", quals: ["LR", "BR"], status: "alarmiert" },
 ]
+
+/** Bergrettungswache Ramsau (Lage aus dem QGIS-Projekt) */
+export const STATION: { name: string; lngLat: LngLat } = { name: "Bergwacht Ramsau", lngLat: [12.9097, 47.6058] }
+
+/** Lage der Wetterstationen aus dem Dashboard */
+export const WEATHER_POSITIONS: Record<string, LngLat> = {
+  Watzmanngrat: at("Hocheck"),
+  Watzmannhaus: at("Watzmannhaus"),
+  Blaueis: at("Blaueishütte"),
+  Kühroint: at("Kührointalm"),
+  Alpelwand: [12.9074, 47.5798],
+  Hintersee: [12.8541, 47.607],
+}
 
 /** Weitere Bergwachtmitglieder, werden gemeinsam nachalarmiert */
 export const MEMBERS: Rescuer[] = [
@@ -183,7 +272,6 @@ export const MEMBERS: Rescuer[] = [
   { name: "Braun, Christofer", quals: ["BR"] },
   { name: "Fink, Anne", quals: ["EL", "LR", "BR"] },
   { name: "Franke, Gerald", quals: ["LR", "BR"] },
-  { name: "Groß, Frieda", quals: ["DP"] },
   { name: "Herzog, Maximilian", quals: ["BR"] },
   { name: "Koch, Rafael", quals: ["EL", "LR", "BR"] },
   { name: "Kraft, Tanja", quals: ["LR", "BR"] },
@@ -221,7 +309,7 @@ export const MISSION_FACTS: EventDetail["facts"] = missingPersonAlarm.facts.map(
 export const ALARM_EVENT: DayEvent = {
   time: "21:48",
   text: "Nachalarmierung ILS: Vermisste Person",
-  detail: { title: missingPersonAlarm.type, source: missingPersonAlarm.source, message: missingPersonAlarm.message, facts: [] },
+  detail: { title: missingPersonAlarm.type, message: missingPersonAlarm.message, facts: [] },
 }
 
 /** Vorgeschichte vor der Alarmierung (Polizei / Angehörige) */

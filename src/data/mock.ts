@@ -6,7 +6,8 @@ export const ALARM_AT = new Date(2026, 10, 27, 21, 48, 0)
 /** Ausgeklappte Meldung (Dialog) */
 export type EventDetail = {
   title: string
-  source: string
+  /** Absender; entfällt bei der Alarmierung */
+  source?: string
   message: string
   facts: { label: string; value: string | string[]; muted?: boolean }[]
 }
@@ -25,12 +26,12 @@ export const dayEvents: DayEvent[] = [
 export type Qualification = { label: string; available: number }
 
 export const qualifications: Qualification[] = [
-  { label: "Bodenretter", available: 9 },
-  { label: "Luftretter", available: 2 },
+  { label: "Bodenretter", available: 5 },
+  { label: "Luftretter", available: 4 },
   { label: "Sanitäter", available: 4 },
   { label: "Einsatzleiter", available: 2 },
   { label: "Bergarzt", available: 1 },
-  { label: "Drohnenpilot", available: 1 },
+  { label: "Drohnenpilot", available: 2 },
   { label: "Hundeführer", available: 0 },
 ]
 
@@ -120,7 +121,6 @@ export const weatherPoints: WeatherPoint[] = [
 
 export type Alarm = {
   type: string
-  source: string
   keywords: string[]
   message: string
   facts: { label: string; value: string | string[]; muted?: boolean }[]
@@ -129,7 +129,6 @@ export type Alarm = {
 
 export const missingPersonAlarm: Alarm = {
   type: "Nachalarmierung",
-  source: "ILS Traunstein",
   keywords: ["Vermisste Person", "Alpine Einsatzgruppe der Polizei"],
   message:
     "Angehörige (Mutter) melden: Sohn (34) und seine Freundin von Watzmann-Überschreitung nicht zurück. Letzter Kontakt heute 06:40 per Whatsapp aus dem Zug. Anreise mit dem Zug, kein Auto am Parkplatz.",

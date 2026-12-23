@@ -1,16 +1,21 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
 import * as maplibregl from "maplibre-gl"
-import type { Map as MlMap, StyleSpecification } from "maplibre-gl"
+import type { LayerSpecification, Map as MlMap, StyleSpecification } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 // MapLibre 6 sucht seinen Worker erst zur Laufzeit (new URL(…, import.meta.url)); den sieht der Bundler nicht.
 // Deshalb den Worker hier ausdrücklich bündeln und MapLibre die URL geben – sonst fehlt er im Produktions-Build.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import type { LngLat } from "@/lib/geo"
+import { QGIS_LAYER_IDS, qgisLayers, qgisSources } from "@/components/map/qgis-style"
+import { overlayHint, OVERLAY_LAYER_IDS, overlayLayers, overlaySources, symbolImage, type OverlayKey, type Overlays } from "@/components/map/overlay-style"
+import { Tooltip, TooltipContent } from "@/components/ui/tooltip"
+import logo from "@/assets/figma/logo.png"
 import type { Hut } from "@/data/mission"
-import { ONWARD, PLACES, ROUTE, ROUTE_VARIANTS, SEARCHED_AREAS, START } from "@/data/mission"
+import { weatherPoints, type WeatherPoint } from "@/data/mock"
+import { DUTY_TEAM, MEANS, PLACES, POSSIBLE_ROUTES, SEARCHED_AREAS, START, STATION, WEATHER_POSITIONS, replyText, type AlarmStatus } from "@/data/mission"
 
 export type BaseLayer = "qgis" | "topo" | "otm" | "dop"
-export type Overlays = { hillshade: boolean; route: boolean; huts: boolean; terrain: boolean }
+export type { Overlays }
 export type Pin = { id: number; label: string; lngLat: LngLat }
 export type ReachOverlay = { url: string; corners: [LngLat, LngLat, LngLat, LngLat]; origin: LngLat } | null
 
@@ -38,13 +43,17 @@ type Props = {
   huts: Hut[]
   /** hervorgehobene Hütte */
   activeHut: string | null
+  /** hervorgehobene mögliche Route */
+  activeRoute: string | null
+  /** Rückmeldungen der Dienstmannschaft: wer kommt, teilt seinen Standort */
+  duty: Record<string, AlarmStatus>
   pins: Pin[]
   selected: LngLat | null
   reach: ReachOverlay
   crosshair: boolean
   padding: { left: number; top: number; right: number; bottom: number }
-  /** area = id eines abgesuchten Gebiets, falls dort geklickt wurde */
-  onMapClick: (p: LngLat, area?: string) => void
+  /** area = id eines abgesuchten Gebiets, routes = ids möglicher Routen, falls dort geklickt wurde */
+  onMapClick: (p: LngLat, hit: { area?: string; routes: string[] }) => void
   onStartClick: () => void
   onHutClick: (name: string) => void
   onView: (v: { bearing: number; pitch: number }) => void
@@ -53,32 +62,32 @@ type Props = {
 const DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 const BASEMAP = (v: "farbe" | "grau") =>
   `https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_${v}/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png`
-/**
- * Eigene Karte, aus dem QGIS-Projekt „Bergrettung Berchtesgaden“ gerendert (public/karte, 1024-px-Kacheln, Zoom 9–14).
- * Namen und Gipfel liegen als eigene Ebene darüber, damit sie im Dunkelmodus hell dargestellt werden können.
- */
-const QGIS = (part: "karte" | "namen") => new URL(`${import.meta.env.BASE_URL}karte/${part}/`, document.baseURI).href + "{z}/{x}/{y}.webp"
-const QGIS_TILES = {
-  tileSize: 512,
-  minzoom: 9,
-  maxzoom: 14,
-  bounds: [12.7411, 47.4381, 13.1152, 47.6658] as [number, number, number, number],
-}
-/** Schwarze Schrift mit hellem Rand → helle Schrift mit dunklem Rand */
-const namesPaint = (dark: boolean) => ({
-  "raster-brightness-min": dark ? 1 : 0,
-  "raster-brightness-max": dark ? 0 : 1,
-  "raster-hue-rotate": dark ? 180 : 0,
-})
 const DOP =
   "https://geoservices.bayern.de/od/wms/dop/v1/dop40?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=by_dop40c&STYLES=&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=512&HEIGHT=512&FORMAT=image/jpeg"
 
-const line = (coords: LngLat[]) => ({
-  type: "Feature" as const,
-  properties: {},
-  geometry: { type: "LineString" as const, coordinates: coords },
+const routes = () => ({
+  type: "FeatureCollection" as const,
+  features: POSSIBLE_ROUTES.map((r) => ({
+    type: "Feature" as const,
+    properties: { id: r.id, name: r.name },
+    geometry: { type: "LineString" as const, coordinates: r.coords },
+  })),
 })
-const lines = (ls: { coords: LngLat[] }[]) => ({ type: "FeatureCollection" as const, features: ls.map((l) => line(l.coords)) })
+
+/** Platz für den Steckbrief am unteren Rand */
+const CARD_HEIGHT = 200
+
+/** Strich und Lücke in Linienbreiten */
+const DASH = [3, 2.5]
+/** Strichmuster in kleinen Schritten versetzt: nacheinander gesetzt wandern die Striche entlang der Route */
+const DASH_STEPS = Array.from({ length: 22 }, (_, i) => {
+  const [dash, gap] = DASH
+  const t = (i / 22) * (dash + gap)
+  return t < gap ? [0, t, dash, gap - t] : [t - gap, gap, dash - (t - gap), 0]
+})
+
+const overlayDefs = (dark: boolean) =>
+  (Object.entries(overlayLayers(dark)) as [OverlayKey, LayerSpecification[]][]).flatMap(([key, ls]) => ls.map((l) => [key, l] as const))
 const areas = () => ({
   type: "FeatureCollection" as const,
   features: SEARCHED_AREAS.map((a) => ({
@@ -92,13 +101,14 @@ const areas = () => ({
 // übereinander (Luftbild oben) und es werden unnötig Luftbild-Kacheln geladen.
 function buildStyle(theme: "dark" | "light", base: BaseLayer, overlays: Overlays): StyleSpecification {
   const v = (on: boolean) => ({ visibility: (on ? "visible" : "none") as "visible" | "none" })
+  const qgis = qgisLayers(theme === "dark")
+  const show = (ls: LayerSpecification[]) => ls.map((l) => ({ ...l, layout: { ...l.layout, ...v(base === "qgis") } }) as LayerSpecification)
   return {
     version: 8,
     sources: {
       topo: { type: "raster", tiles: [BASEMAP("farbe")], tileSize: 256, maxzoom: 18, attribution: "© basemap.de / BKG" },
       topoGray: { type: "raster", tiles: [BASEMAP("grau")], tileSize: 256, maxzoom: 18, attribution: "© basemap.de / BKG" },
-      qgis: { type: "raster", tiles: [QGIS("karte")], ...QGIS_TILES },
-      qgisNames: { type: "raster", tiles: [QGIS("namen")], ...QGIS_TILES },
+      ...qgisSources(),
       otm: {
         type: "raster",
         tiles: ["a", "b", "c"].map((s) => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),
@@ -113,10 +123,8 @@ function buildStyle(theme: "dark" | "light", base: BaseLayer, overlays: Overlays
         attribution: "© Bayerische Vermessungsverwaltung (DOP40, CC BY 4.0)",
       },
       dem: { type: "raster-dem", tiles: [DEM], encoding: "terrarium", tileSize: 256, maxzoom: 15, attribution: "Gelände: AWS Terrain Tiles" },
-      hill: { type: "raster-dem", tiles: [DEM], encoding: "terrarium", tileSize: 256, maxzoom: 15 },
-      route: { type: "geojson", data: line(ROUTE) },
-      bus: { type: "geojson", data: lines(ONWARD) },
-      variants: { type: "geojson", data: lines(ROUTE_VARIANTS) },
+      routes: { type: "geojson", data: routes() },
+      ...overlaySources(),
       searched: { type: "geojson", data: areas() },
     },
     layers: [
@@ -131,17 +139,10 @@ function buildStyle(theme: "dark" | "light", base: BaseLayer, overlays: Overlays
         paint: { "raster-brightness-min": 0.84, "raster-brightness-max": 0.1, "raster-contrast": 0.05 },
       },
       // Deckt nur das Einsatzgebiet ab; außerhalb bleibt basemap.de darunter sichtbar
-      { id: "base-qgis", type: "raster", source: "qgis", layout: v(base === "qgis"), paint: { "raster-brightness-max": theme === "dark" ? 0.42 : 1 } },
+      ...show(qgis.base),
       { id: "base-otm", type: "raster", source: "otm", layout: v(base === "otm") },
       { id: "base-dop", type: "raster", source: "dop", layout: v(base === "dop") },
-      {
-        id: "hillshade",
-        type: "hillshade",
-        source: "hill",
-        layout: v(overlays.hillshade),
-        paint: { "hillshade-exaggeration": 0.45, "hillshade-shadow-color": "#1c2430", "hillshade-highlight-color": "#ffffff" },
-      },
-      { id: "base-qgis-names", type: "raster", source: "qgisNames", layout: v(base === "qgis"), paint: namesPaint(theme === "dark") },
+      ...show(qgis.names),
       // Von der Polizei bereits abgesucht
       { id: "searched-fill", type: "fill", source: "searched", paint: { "fill-color": "#22c55e", "fill-opacity": 0.18 } },
       {
@@ -150,34 +151,26 @@ function buildStyle(theme: "dark" | "light", base: BaseLayer, overlays: Overlays
         source: "searched",
         paint: { "line-color": "#22c55e", "line-width": 1.5, "line-dasharray": [2, 1.5] },
       },
+      // Mögliche Wege der Vermissten: gestrichelt, der angeklickte hervorgehoben und in Bewegung
+      { id: "routes-hit", type: "line", source: "routes", paint: { "line-color": "#000000", "line-width": 18, "line-opacity": 0 } },
+      { id: "routes", type: "line", source: "routes", layout: { "line-join": "round" }, paint: { "line-width": 2.5, "line-dasharray": DASH } },
       {
-        id: "variants",
+        id: "routes-active-casing",
         type: "line",
-        source: "variants",
+        source: "routes",
+        filter: ["==", ["get", "id"], ""],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#fafafa", "line-width": 1.75, "line-opacity": 0.75, "line-dasharray": [2, 2] },
+        paint: { "line-width": 8, "line-opacity": 0.45 },
       },
       {
-        id: "bus",
+        id: "routes-active",
         type: "line",
-        source: "bus",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#d4d4d4", "line-width": 2.25, "line-dasharray": [1, 1.5] },
+        source: "routes",
+        filter: ["==", ["get", "id"], ""],
+        layout: { "line-join": "round" },
+        paint: { "line-width": 4, "line-dasharray": DASH },
       },
-      {
-        id: "route-casing",
-        type: "line",
-        source: "route",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#0a0a0a", "line-width": 5, "line-opacity": 0.5 },
-      },
-      {
-        id: "route",
-        type: "line",
-        source: "route",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#fafafa", "line-width": 2.5, "line-dasharray": [2, 1.5] },
-      },
+      ...overlayDefs(theme === "dark").map(([key, l]) => ({ ...l, layout: { ...l.layout, ...v(overlays[key]) } }) as LayerSpecification),
     ],
   }
 }
@@ -220,6 +213,42 @@ function selectMarker() {
   return el
 }
 
+/** Bergrettungswache: Logo als Kachel, damit sie sich vom roten Einsatz-Pin unterscheidet */
+function stationMarker() {
+  const el = document.createElement("div")
+  el.className = "flex flex-col items-center gap-1"
+  el.innerHTML = `<span class="grid size-9 place-items-center rounded-[10px] bg-white shadow-lg ring-2 ring-status-2"><img src="${logo}" alt="" class="h-7 w-auto" /></span><span data-label></span>`
+  el.querySelector("[data-label]")!.textContent = STATION.name
+  return el
+}
+
+function rescuerMarker(name: string) {
+  const el = document.createElement("div")
+  el.className = "grid size-6 place-items-center rounded-full bg-status-2 text-[10px] font-semibold text-white shadow ring-2 ring-white"
+  el.textContent = name.split(", ").map((x) => x[0]).join("")
+  return el
+}
+
+function weatherMarker(w: WeatherPoint) {
+  const el = document.createElement("div")
+  el.className = "flex items-center gap-1.5"
+  el.innerHTML = `<span class="size-3 rounded-[3px] bg-sky-500 ring-2 ring-white shadow"></span><span data-label></span>`
+  el.querySelector("[data-label]")!.textContent = `${w.name} ${num(w.temp)} °C`
+  return el
+}
+
+const num = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 1 })
+const weatherHint = (w: WeatherPoint) =>
+  [
+    `${w.name}, ${w.elevation} m: ${w.condition}, ${num(w.temp)} °C`,
+    w.wind && `Wind ${w.wind.speed} km/h ${w.wind.dirLabel}`,
+    w.gust && `Böen ${w.gust.speed} km/h ${w.gust.dirLabel}`,
+    w.snow != null && `Schnee ${w.snow} cm`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+const LABEL = "rounded-md px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap shadow-sm"
 const labelClass = (theme: "dark" | "light") =>
   theme === "dark" ? "bg-[#171717]/90 text-[#fafafa]" : "bg-white/90 text-[#0a0a0a]"
 
@@ -234,12 +263,14 @@ const OVERVIEW: [LngLat, LngLat] = [
 /* ------------------------------------------------------------ Component */
 
 export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
-  const { theme, base, overlays, huts, activeHut, pins, selected, reach, crosshair, padding, onMapClick, onStartClick, onHutClick, onView } = props
+  const { theme, base, overlays, huts, activeHut, activeRoute, duty, pins, selected, reach, crosshair, padding, onMapClick, onStartClick, onHutClick, onView } = props
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MlMap | null>(null)
   const [loaded, setLoaded] = useState(false)
   /** Gelände nur in der geneigten Ansicht: in der Draufsicht würde es die Beschriftungen verzerren */
   const [tilted, setTilted] = useState(false)
+  /** Tooltip auf der Karte, gleiche Komponente wie im Dashboard */
+  const [hint, setHint] = useState<{ text: string; anchor: Element | { getBoundingClientRect: () => DOMRect } } | null>(null)
   const movedRef = useRef(false)
   const clickRef = useRef(onMapClick)
   const viewRef = useRef(onView)
@@ -251,6 +282,9 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
   hutClickRef.current = onHutClick
 
   const startRef = useRef<maplibregl.Marker | null>(null)
+  const stationRef = useRef<maplibregl.Marker | null>(null)
+  const rescuerRefs = useRef(new Map<string, maplibregl.Marker>())
+  const weatherRefs = useRef<maplibregl.Marker[]>([])
   const hutRefs = useRef(new Map<string, maplibregl.Marker>())
   const pinRefs = useRef(new Map<number, maplibregl.Marker>())
   const selRef = useRef<maplibregl.Marker | null>(null)
@@ -276,6 +310,15 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
       if (m) m.easeTo({ bearing: m.getBearing() + deg, duration: 500 })
     },
   }))
+
+  /** Marker mit Tooltip statt Browser-Hinweis (title) */
+  const markerHint = (el: HTMLElement, text: string) => {
+    el.setAttribute("aria-label", text)
+    el.addEventListener("mouseenter", () => setHint({ text, anchor: el }))
+    el.addEventListener("mouseleave", () => setHint(null))
+    // Kartenbewegungen unter dem Marker sollen den Tooltip nicht wieder ausblenden
+    el.addEventListener("mousemove", (e) => e.stopPropagation())
+  }
 
   // Karte einmalig aufbauen
   useEffect(() => {
@@ -307,16 +350,43 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
     map.on("dragstart", moved)
     map.on("zoomstart", moved)
     map.on("rotatestart", moved)
-    map.on("load", () => {
+    // Nicht "load": das wartet auf alle Kacheln, ein langsamer Kartenserver würde sonst die Ebenen blockieren
+    map.once("style.load", () => {
       map.setSky({ "sky-color": "#0a0a0a", "horizon-color": "#1c1d20", "fog-color": "#0a0a0a", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.2 })
       setLoaded(true)
     })
     map.on("click", (e) => {
-      const hit = map.getLayer("searched-fill") ? map.queryRenderedFeatures(e.point, { layers: ["searched-fill"] })[0] : undefined
-      clickRef.current([e.lngLat.lng, e.lngLat.lat], hit?.properties?.id as string | undefined)
+      const ids = (layer: string) =>
+        map.getLayer(layer) ? [...new Set(map.queryRenderedFeatures(e.point, { layers: [layer] }).map((f) => f.properties.id as string))] : []
+      clickRef.current([e.lngLat.lng, e.lngLat.lat], { area: ids("searched-fill")[0], routes: ids("routes-hit") })
     })
-    map.on("mousemove", "searched-fill", () => (map.getCanvas().style.cursor = "pointer"))
-    map.on("mouseleave", "searched-fill", () => (map.getCanvas().style.cursor = ""))
+    // QGIS-Symbole erst zeichnen, wenn eine Ebene sie braucht
+    map.on("styleimagemissing", (e) => {
+      const s = symbolImage(e.id)
+      if (s && !map.hasImage(e.id)) map.addImage(e.id, s.image, { pixelRatio: s.pixelRatio })
+    })
+    // Überfahren: Zeiger und Tooltip für Routen, abgesuchte Gebiete und zugeschaltete Ebenen
+    const hover = ["routes-hit", "searched-fill", ...OVERLAY_LAYER_IDS.filter((id) => id !== "ov-radar")]
+    let hinted = ""
+    const clearHint = () => {
+      if (hinted) setHint(null)
+      hinted = ""
+    }
+    map.on("mousemove", (e) => {
+      if (!map.getLayer("routes-hit")) return
+      const { x, y } = e.point
+      const fs = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], { layers: hover })
+      if (!crosshairRef.current) map.getCanvas().style.cursor = fs.some((f) => f.layer.id === "routes-hit" || f.layer.id === "searched-fill") ? "pointer" : ""
+      const f = fs.find((f) => f.layer.id !== "searched-fill")
+      const text = f ? (f.layer.id === "routes-hit" ? `Mögliche Route: ${f.properties.name}` : overlayHint(f.layer.id, f.properties)) : ""
+      if (!text) return clearHint()
+      hinted = text
+      const box = map.getCanvas().getBoundingClientRect()
+      const rect = new DOMRect(box.left + x, box.top + y - 6, 0, 0)
+      setHint({ text, anchor: { getBoundingClientRect: () => rect } })
+    })
+    map.on("mouseout", clearHint)
+    map.on("movestart", clearHint)
     const emit = () => {
       viewRef.current({ bearing: map.getBearing(), pitch: map.getPitch() })
       setTilted(map.getPitch() > 5)
@@ -329,7 +399,7 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
     emit()
 
     const startEl = startMarker()
-    startEl.title = `${START.name} – Startpunkt (letzter bekannter Ort)`
+    markerHint(startEl, `${START.name} – Startpunkt (letzter bekannter Ort)`)
     startEl.style.cursor = "pointer"
     startEl.addEventListener("click", (e) => {
       e.stopPropagation()
@@ -337,10 +407,27 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
     })
     startRef.current = new maplibregl.Marker({ element: startEl, anchor: "bottom" }).setLngLat(START.lngLat).addTo(map)
 
+    const stationEl = stationMarker()
+    markerHint(stationEl, `Bergrettungswache · auf Wache: ${MEANS.filter((m) => m.state === "Wache").map((m) => m.name).join(", ")}`)
+    stationRef.current = new maplibregl.Marker({ element: stationEl, anchor: "top", offset: [0, -18] }).setLngLat(STATION.lngLat).addTo(map)
+    for (const r of DUTY_TEAM) {
+      if (!r.position) continue
+      const el = rescuerMarker(r.name)
+      el.style.display = "none"
+      markerHint(el, `${r.name} · ${replyText("komme", r.reply)}`)
+      rescuerRefs.current.set(r.name, new maplibregl.Marker({ element: el }).setLngLat(r.position).addTo(map))
+    }
+    weatherRefs.current = weatherPoints.map((w) => {
+      const el = weatherMarker(w)
+      markerHint(el, weatherHint(w))
+      return new maplibregl.Marker({ element: el, anchor: "left", offset: [-6, 18] }).setLngLat(WEATHER_POSITIONS[w.name]).addTo(map)
+    })
+
     return () => {
       map.remove()
       mapRef.current = null
       hutRefs.current.clear()
+      rescuerRefs.current.clear()
       pinRefs.current.clear()
       selRef.current = null
       setLoaded(false)
@@ -354,33 +441,26 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
     const vis = (id: string, on: boolean) => map.setLayoutProperty(id, "visibility", on ? "visible" : "none")
     vis("base-topo", (base === "topo" || base === "qgis") && theme === "light")
     vis("base-topo-dark", (base === "topo" || base === "qgis") && theme === "dark")
-    vis("base-qgis", base === "qgis")
-    vis("base-qgis-names", base === "qgis")
-    for (const [k, value] of Object.entries(namesPaint(theme === "dark")))
-      map.setPaintProperty("base-qgis-names", k as keyof ReturnType<typeof namesPaint>, value)
+    for (const id of QGIS_LAYER_IDS) vis(id, base === "qgis")
     vis("base-otm", base === "otm")
     vis("base-dop", base === "dop")
-    vis("hillshade", overlays.hillshade)
-    vis("route", overlays.route)
-    vis("route-casing", overlays.route)
-    vis("bus", overlays.route)
-    vis("variants", overlays.route)
+    for (const id of ["routes-hit", "routes", "routes-active-casing", "routes-active", "searched-fill", "searched-line"]) vis(id, overlays.einsaetze)
     const dark = theme === "dark"
-    map.setPaintProperty("base-qgis", "raster-brightness-max", dark ? 0.42 : 1)
-    map.setPaintProperty("base-qgis", "raster-saturation", dark ? -0.3 : 0)
+    for (const [key, l] of overlayDefs(dark)) {
+      vis(l.id, overlays[key])
+      for (const [k, value] of Object.entries(l.paint ?? {})) map.setPaintProperty(l.id, k as "line-color", value as string)
+    }
+    const qgis = qgisLayers(dark)
+    for (const l of [...qgis.base, ...qgis.names])
+      for (const [k, value] of Object.entries(l.paint ?? {})) map.setPaintProperty(l.id, k as "line-color", value as string)
     map.setPaintProperty("base-otm", "raster-brightness-max", dark ? 0.62 : 1)
     map.setPaintProperty("base-otm", "raster-saturation", dark ? -0.35 : 0)
     map.setPaintProperty("base-dop", "raster-brightness-max", dark ? 0.78 : 1)
-    map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "dop" || base === "qgis" ? 0.15 : dark ? 0.75 : 0.4)
-    map.setPaintProperty("hillshade", "hillshade-highlight-color", dark ? "rgba(255,255,255,0.32)" : "#ffffff")
-    map.setPaintProperty("hillshade", "hillshade-shadow-color", dark ? "#000000" : "#1c2430")
-    map.setPaintProperty("route", "line-color", dark ? "#fafafa" : "#171717")
-    map.setPaintProperty("variants", "line-color", dark ? "#fafafa" : "#171717")
-    map.setPaintProperty("bus", "line-color", dark ? "#d4d4d4" : "#404040")
+    map.setPaintProperty("routes", "line-color", dark ? "#fafafa" : "#171717")
+    map.setPaintProperty("routes-active", "line-color", dark ? "#fafafa" : "#171717")
+    map.setPaintProperty("routes-active-casing", "line-color", dark ? "#0a0a0a" : "#ffffff")
     map.setPaintProperty("searched-fill", "fill-color", dark ? "#22c55e" : "#00a300")
     map.setPaintProperty("searched-line", "line-color", dark ? "#22c55e" : "#00a300")
-    map.setPaintProperty("route-casing", "line-color", dark ? "#0a0a0a" : "#ffffff")
-    map.setPaintProperty("route-casing", "line-opacity", dark ? 0.55 : 0.85)
     map.setPaintProperty("bg", "background-color", dark ? "#0a0a0a" : "#e5e7eb")
     map.setSky(
       dark
@@ -390,8 +470,47 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
   }, [loaded, theme, base, overlays])
 
   useEffect(() => {
-    if (loaded) mapRef.current?.setTerrain(overlays.terrain && tilted ? { source: "dem", exaggeration: 1.2 } : null)
-  }, [loaded, tilted, overlays.terrain])
+    if (loaded) mapRef.current?.setTerrain(tilted ? { source: "dem", exaggeration: 1.2 } : null)
+  }, [loaded, tilted])
+
+  // Angeklickte Route: nur sie bleibt kräftig, ihre Striche wandern in Gehrichtung
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded) return
+    map.setFilter("routes-active", ["==", ["get", "id"], activeRoute ?? ""])
+    map.setFilter("routes-active-casing", ["==", ["get", "id"], activeRoute ?? ""])
+    map.setPaintProperty("routes", "line-opacity", activeRoute ? ["case", ["==", ["get", "id"], activeRoute], 0, 0.25] : 1)
+    const coords = POSSIBLE_ROUTES.find((r) => r.id === activeRoute)?.coords
+    if (coords) {
+      // Verdeckt der Steckbrief unten einen Teil der Route, den Ausschnitt anpassen
+      const covered = map.getContainer().clientHeight - map.getPadding().bottom! - CARD_HEIGHT
+      if (coords.some((c) => map.project(c).y > covered)) {
+        movedRef.current = true
+        const box = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]))
+        map.fitBounds(box, { padding: { top: 60, left: 60, right: 60, bottom: CARD_HEIGHT + 20 }, maxZoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), duration: 700 })
+      }
+    }
+    if (!activeRoute || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    let step = 0
+    const t = window.setInterval(() => {
+      step = (step + 1) % DASH_STEPS.length
+      map.setPaintProperty("routes-active", "line-dasharray", DASH_STEPS[step])
+    }, 50)
+    return () => clearInterval(t)
+  }, [loaded, activeRoute])
+
+  // Standorte (Wache, anfahrende Einsatzkräfte), Alarm, Wetterstationen
+  useEffect(() => {
+    const show = (m: maplibregl.Marker | null, on: boolean) => m && (m.getElement().style.display = on ? "" : "none")
+    show(startRef.current, overlays.alarme)
+    show(stationRef.current, overlays.standorte || overlays.stuetzpunkte)
+    for (const [name, m] of rescuerRefs.current) show(m, overlays.standorte && duty[name] === "komme")
+    for (const m of weatherRefs.current) show(m, overlays.wetter)
+    for (const m of [stationRef.current, ...weatherRefs.current]) {
+      const label = m?.getElement().querySelector("[data-label]")
+      if (label) label.className = `${LABEL} ${labelClass(theme)}`
+    }
+  }, [overlays, duty, theme, loaded])
 
   // Startpunkt-Label
   useEffect(() => {
@@ -413,6 +532,7 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
       if (!m) {
         const hutEl = hutMarker()
         hutEl.style.cursor = "pointer"
+        markerHint(hutEl, `${h.name} · ${h.status === "offen" ? "noch offen (nicht erreicht)" : "erreicht, kein Hinweis"}`)
         hutEl.addEventListener("click", (e) => {
           e.stopPropagation()
           hutClickRef.current(h.name)
@@ -423,14 +543,13 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
       const el = m.getElement()
       const active = h.name === activeHut
       el.style.zIndex = active ? "2" : ""
-      el.style.display = overlays.huts ? "" : "none"
-      el.title = `${h.name} · ${h.status === "offen" ? "noch offen (nicht erreicht)" : "erreicht, kein Hinweis"}`
+      el.style.display = overlays.einsaetze || overlays.huetten ? "" : "none"
       el.querySelector<HTMLElement>("[data-dot]")!.className = `rounded-full ring-2 ring-white shadow transition-all ${active ? "size-4 outline-4 outline-offset-4 outline-white/70" : "size-3"} ${HUT_DOT[h.status]}`
       const label = el.querySelector<HTMLElement>("[data-label]")!
       label.className = `rounded-md px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap shadow-sm ${active ? `ml-2 ${labelClass(theme === "dark" ? "light" : "dark")}` : labelClass(theme)}`
       label.textContent = h.name
     }
-  }, [huts, activeHut, overlays.huts, theme, loaded])
+  }, [huts, activeHut, overlays.einsaetze, overlays.huetten, theme, loaded])
 
   // Hinweis-Pins
   useEffect(() => {
@@ -469,10 +588,12 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
     map.addSource("reach", { type: "image", url: reach.url, coordinates: reach.corners })
     map.addLayer(
       { id: "reach", type: "raster", source: "reach", paint: { "raster-opacity": 0.9, "raster-resampling": "nearest", "raster-fade-duration": 0 } },
-      "bus",
+      "routes-hit",
     )
   }, [reach, loaded])
 
+  const crosshairRef = useRef(crosshair)
+  crosshairRef.current = crosshair
   useEffect(() => {
     const c = mapRef.current?.getCanvas()
     if (c) c.style.cursor = crosshair ? "crosshair" : ""
@@ -485,6 +606,13 @@ export const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, 
   return (
     <div className="absolute inset-0">
       <div ref={hostRef} className="size-full" />
+      <Tooltip open={hint !== null}>
+        {hint && (
+          <TooltipContent anchor={hint.anchor} className="pointer-events-none">
+            {hint.text}
+          </TooltipContent>
+        )}
+      </Tooltip>
     </div>
   )
 })

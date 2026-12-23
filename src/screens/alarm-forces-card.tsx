@@ -1,7 +1,8 @@
 import { Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { QualBadge } from "@/components/qual-badge"
-import { MEMBERS, type AlarmStatus } from "@/data/mission"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { MEMBERS, replyText, type AlarmStatus } from "@/data/mission"
 
 /** Card/Einsatzkräfte alarmieren (Figma) – öffnet rechts neben dem Einsatzfenster */
 export function AlarmForcesCard({ alarmed, onClose }: { alarmed: Record<string, AlarmStatus>; onClose: () => void }) {
@@ -32,13 +33,19 @@ export function AlarmForcesCard({ alarmed, onClose }: { alarmed: Record<string, 
                 ))}
               </span>
               {alarmed[r.name] === "komme" ? (
-                <span className="ml-auto grid size-6 place-items-center rounded-md bg-secondary text-foreground" title="Kommt">
-                  <Check className="size-4" strokeWidth={1.5} />
-                </span>
+                <Tooltip>
+                  <TooltipTrigger render={<span className="ml-auto grid size-6 place-items-center rounded-md bg-secondary text-foreground" />}>
+                    <Check className="size-4" strokeWidth={1.5} />
+                  </TooltipTrigger>
+                  <TooltipContent>{replyText("komme")}</TooltipContent>
+                </Tooltip>
               ) : (
-                <span className="ml-auto grid size-6 place-items-center" title="Alarmiert, wartet auf Rückmeldung">
-                  <span className="size-2 animate-pulse rounded-full bg-amber-400" />
-                </span>
+                <Tooltip>
+                  <TooltipTrigger render={<span className="ml-auto grid size-6 place-items-center" />}>
+                    <span className="size-2 animate-pulse rounded-full bg-amber-400" />
+                  </TooltipTrigger>
+                  <TooltipContent>{replyText("alarmiert")}</TooltipContent>
+                </Tooltip>
               )}
             </div>
           ))}

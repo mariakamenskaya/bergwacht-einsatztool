@@ -59,7 +59,7 @@ export function AlarmDialog({ alarm, receivedAt, open, onOpenMission, onCallEnde
             </span>
             <DialogTitle className="text-sm leading-5 font-semibold">{alarm.type}</DialogTitle>
             <span className="ml-auto text-xs leading-4 text-white/85 tabular-nums">
-              {alarm.source} · {receivedAt}
+              {receivedAt}
             </span>
           </div>
 

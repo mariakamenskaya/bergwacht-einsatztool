@@ -3,6 +3,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ThemeToggle } from "@/components/theme-toggle"
 import logo from "@/assets/figma/logo.png"
 
@@ -52,9 +53,12 @@ export function Topbar({ value, onChange }: Props) {
       <div className="flex items-center justify-end gap-2">
         <ThemeToggle />
         {/* Neutraler Avatar: Initialen des angemeldeten Einsatzleiters (Andreas Punz) */}
-        <Avatar className="size-8" title="Andreas Punz · Einsatzleiter">
-          <AvatarFallback className="text-xs font-medium">AP</AvatarFallback>
-        </Avatar>
+        <Tooltip>
+          <TooltipTrigger render={<Avatar className="size-8" />}>
+            <AvatarFallback className="text-xs font-medium">AP</AvatarFallback>
+          </TooltipTrigger>
+          <TooltipContent>Andreas Punz · Einsatzleiter</TooltipContent>
+        </Tooltip>
       </div>
     </header>
   )

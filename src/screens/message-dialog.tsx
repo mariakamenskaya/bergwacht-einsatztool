@@ -29,7 +29,7 @@ export function MessageDialog({ event, onClose }: { event: DayEvent | null; onCl
             <div className="flex items-center gap-3 rounded-[10px] bg-alarm py-2 pr-2 pl-4 text-white">
               <DialogTitle className="text-sm leading-5 font-semibold">{e.detail?.title ?? "Meldung"}</DialogTitle>
               <span className="ml-auto text-xs leading-4 tabular-nums">
-                {e.detail?.source ?? "Einsatztagebuch"} · {e.time}
+                {[e.detail ? e.detail.source : "Einsatztagebuch", e.time].filter(Boolean).join(" · ")}
               </span>
               <DialogClose
                 render={

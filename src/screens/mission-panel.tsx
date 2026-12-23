@@ -3,11 +3,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Eyebrow } from "@/components/dashboard-card"
 import { PhoneButton } from "@/components/phone-button"
 import { QualBadge } from "@/components/qual-badge"
 import type { Pin } from "@/components/map/map-canvas"
-import { ALARM_EVENT, DUTY_TEAM, FORECAST, HISTORY, MEANS, MEMBERS, MISSION, type ForecastRow, type Hut, type Person } from "@/data/mission"
+import { ALARM_EVENT, DUTY_TEAM, FORECAST, HISTORY, MEANS, MEMBERS, MISSION, replyText, type AlarmStatus, type ForecastRow, type Hut, type Person } from "@/data/mission"
 import type { DayEvent } from "@/data/mock"
 import { tempLevel, windLevel, type WxLevel } from "@/lib/weather"
 import { cn } from "@/lib/utils"
@@ -24,9 +25,13 @@ const TABS: { id: PanelTab; label: string }[] = [
   { id: "verlauf", label: "Verlauf" },
 ]
 
+const STATUS_DOT: Record<AlarmStatus, string> = { alarmiert: "bg-amber-400", komme: "bg-status-2", abgesagt: "bg-status-6" }
+
 type Props = {
   tab: PanelTab
   onTab: (t: PanelTab) => void
+  /** Rückmeldungen der Dienstmannschaft */
+  duty: Record<string, AlarmStatus>
   /** Weitere Mitglieder wurden bereits nachalarmiert */
   membersAlarmed: boolean
   onAlarmMembers: () => void
@@ -110,9 +115,14 @@ export function MissionPanel(p: Props) {
               <p className="text-xs leading-4 font-medium">Dienstmannschaft ({DUTY_TEAM.length})</p>
               {DUTY_TEAM.map((r) => (
                 <div key={r.name} className="flex h-[22px] items-center gap-6">
-                  <span className="flex w-[172px] items-center gap-2" title={r.status === "komme" ? "Kommt" : "Alarmiert, wartet auf Rückmeldung"}>
-                    <span className={cn("size-2 shrink-0 rounded-full", r.status === "komme" ? "bg-status-2" : "bg-amber-400")} />
-                    <span className="truncate text-sm leading-5">{r.name}</span>
+                  <span className="flex w-[172px]">
+                    <Tooltip>
+                      <TooltipTrigger render={<span className="flex min-w-0 cursor-default items-center gap-2" />}>
+                        <span className={cn("size-2 shrink-0 rounded-full transition-colors duration-300", STATUS_DOT[p.duty[r.name]])} />
+                        <span className="truncate text-sm leading-5">{r.name}</span>
+                      </TooltipTrigger>
+                      <TooltipContent>{replyText(p.duty[r.name], r.reply)}</TooltipContent>
+                    </Tooltip>
                   </span>
                   <span className="flex gap-1">
                     {r.quals.map((q) => (
