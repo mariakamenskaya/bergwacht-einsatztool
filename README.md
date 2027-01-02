@@ -26,6 +26,6 @@ Einfach den Inhalt von `dist/` hochladen.
 - Direktlinks: `#alarm` öffnet die Nachalarmierung (Screen 2), `#karte` die Einsatzkarte (Screen 3).
 - Shift + A löst die Alarmierung erneut aus.
 
-Die Karte lädt Kacheln zur Laufzeit von externen Diensten (basemap.de, OpenTopoMap, Bayern DOP40, AWS Terrain Tiles).
+Die Karte lädt Kacheln zur Laufzeit von externen Diensten (basemap.de, Bayern DOP40, AWS Terrain Tiles).
 Der Rechner, auf dem präsentiert wird, braucht also Internet. Das 3D-Modell auf der Übersicht und die
-Erreichbarkeitsberechnung nutzen lokale Daten aus `public/terrain/`.
+Höhenangaben auf der Karte nutzen lokale Daten aus `public/terrain/`.

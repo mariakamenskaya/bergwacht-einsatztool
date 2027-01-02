@@ -37,6 +37,10 @@ const at = (name: string): LngLat => PLACES.find((p) => p.name === name)!.lngLat
 
 const KOENIGSSEE: LngLat = [12.9878, 47.5917]
 
+export type Person = { name: string; initials: string; detail: string; phone: string }
+
+const AEG_LEAD: Person = { name: "Wagner, Rudolf", initials: "WR", detail: "Leiter der alpinen Polizeieinsatzgruppe", phone: "+49 169 1234567" }
+
 export type PossibleRoute = {
   id: string
   name: string
@@ -142,30 +146,48 @@ export const POSSIBLE_ROUTES: PossibleRoute[] = [
   },
 ]
 
-/** Von der Alpinen Einsatzgruppe der Polizei bereits abgesucht (vor Alarmierung der Bergwacht) */
-export const SEARCHED_AREAS: { id: string; name: string; time: string; how: string; coords: LngLat[] }[] = [
+/** Von der Alpinen Einsatzgruppe der Polizei (AEG) bereits abgesucht, vor Alarmierung der Bergwacht */
+export const SEARCHED_AREAS: {
+  id: string
+  name: string
+  /** Kürzel der Gruppe auf der Karte und wo es am Rand der Fläche sitzt (Figma „3. Karte“) */
+  code: string
+  codeAt: LngLat
+  codeOffset: [number, number]
+  by: string
+  lead: Person
+  time: string
+  how: string
+  coords: LngLat[]
+}[] = [
   {
     id: "hbf",
     name: "Bahnhof & Busbahnhof Berchtesgaden",
+    codeAt: [13.0078, 47.6254],
+    codeOffset: [3, 4],
     time: "20:50 – 21:10",
     how: "Streife, Bahnsteige und Bushaltestellen",
-    coords: [[13.0012, 47.6292], [13.0078, 47.6292], [13.0078, 47.6254], [13.0012, 47.6254]],
+    coords: [[13.0012, 47.6292], [13.0078, 47.6292], [13.0078, 47.6254], [13.0012, 47.6254]] as LngLat[],
   },
   {
     id: "wimbach",
     name: "Parkplatz Wimbachbrücke & Wimbachklamm",
+    codeAt: [12.9221, 47.6037],
+    codeOffset: [-10, 0],
     time: "21:10 – 21:40",
     how: "Streife zu Fuß, Parkplatz und Klammweg",
-    coords: [[12.9232, 47.6062], [12.9302, 47.6056], [12.9252, 47.5958], [12.9192, 47.5968]],
+    coords: [[12.9232, 47.6062], [12.9302, 47.6056], [12.9252, 47.5958], [12.9192, 47.5968]] as LngLat[],
   },
   {
     id: "koenigssee",
     name: "Königssee, Parkplatz & Seelände",
+    codeAt: [12.982, 47.5955],
+    codeOffset: [-2, 0],
     time: "21:00 – 21:30",
     how: "Streife, Parkplatz und Bootsanlegestelle",
-    coords: [[12.982, 47.5965], [12.9935, 47.5965], [12.9935, 47.5885], [12.982, 47.5885]],
+    coords: [[12.982, 47.5965], [12.9935, 47.5965], [12.9935, 47.5885], [12.982, 47.5885]] as LngLat[],
   },
-]
+].map((a) => ({ ...a, codeAt: a.codeAt as LngLat, codeOffset: a.codeOffset as [number, number], code: "AEG", by: "Alpine Einsatzgruppe der Polizei (AEG)", lead: AEG_LEAD }))
 
 /** Startpunkt: was bekannt ist und was offen ist */
 export const START_INFO = {
@@ -179,36 +201,37 @@ export const START_INFO = {
   ],
 }
 
-/** Stammdaten der Hütten (Beispieldaten: Namen, Nummern und Notizen sind erfunden) */
-export const HUT_INFO: Record<string, { host: string; phone: string; hours: string; notes: string }> = {
-  Watzmannhaus: { host: "Aigner, Lukas", phone: "+49 172 1234567", hours: "Ende Mai – Anfang Okt.", notes: "Winterraum offen, nicht bewirtschaftet" },
-  Wimbachgrieshütte: { host: "Hallinger, Petra", phone: "+49 173 1234567", hours: "Mai – Okt.", notes: "Winterraum offen, nicht bewirtschaftet" },
-  Blaueishütte: { host: "Resch, Thomas", phone: "+49 174 1234567", hours: "Juni – Okt.", notes: "Hüttenwirt nicht erreicht, später erneut anrufen" },
-  Kührointalm: { host: "Moser, Katharina", phone: "+49 175 1234567", hours: "Mai – Okt.", notes: "21:07 erreicht, beide wurden nicht gesehen" },
-  Wimbachschloss: { host: "Brandner, Georg", phone: "+49 176 1234567", hours: "Mai – Okt.", notes: "21:15 erreicht, beide wurden nicht gesehen" },
+/**
+ * Steckbrief der Hütten. Namen, Nummern und Öffnungszeiten sind Beispieldaten.
+ * Defibrillatoren wie in OpenStreetMap eingetragen (Ebene „AED“), Koordinaten aus PLACES.
+ */
+export const HUT_INFO: Record<string, { host: string; phone: string; hours: string; equipment: string }> = {
+  Watzmannhaus: { host: "Lukas Aigner", phone: "+49 172 1234567", hours: "Ende Mai – Anfang Okt., aktuell geschlossen", equipment: "Defibrillator (AED), Winterraum, Hubschrauber-Landeplatz" },
+  Wimbachgrieshütte: { host: "Petra Hallinger", phone: "+49 173 1234567", hours: "Mai – Okt., aktuell geschlossen", equipment: "Winterraum, kein Defibrillator bekannt" },
+  Blaueishütte: { host: "Thomas Resch", phone: "+49 174 1234567", hours: "Juni – Okt., aktuell geschlossen", equipment: "Kein Defibrillator bekannt" },
+  Kührointalm: { host: "Katharina Moser", phone: "+49 175 1234567", hours: "Mai – Okt., aktuell geschlossen", equipment: "Defibrillator (AED), Hubschrauber-Landeplatz" },
+  Wimbachschloss: { host: "Georg Brandner", phone: "+49 176 1234567", hours: "Mai – Okt., aktuell geschlossen", equipment: "Kein Defibrillator bekannt" },
 }
 
 export type HutStatus = "offen" | "erreicht"
 
-export type Hut = { name: string; note: string; status: HutStatus; result: string }
+export type Hut = { name: string; status: HutStatus; result: string }
 
-// Wie Figma „Einsatzfenster/ Hütten V4“
+// Wie Figma „Einsatzfenster / Hütten“
 export const HUTS: Hut[] = [
-  { name: "Watzmannhaus", note: "aktuell geschlossen", status: "offen", result: "20:55 Anruf – keine Antwort" },
-  { name: "Wimbachgrieshütte", note: "aktuell geschlossen", status: "offen", result: "21:02 Anruf – keine Antwort" },
-  { name: "Blaueishütte", note: "aktuell geschlossen", status: "offen", result: "21:05 Anruf – keine Antwort" },
-  { name: "Kührointalm", note: "aktuell geschlossen", status: "erreicht", result: "21:07 Anruf – erreicht, kein Hinweis" },
-  { name: "Wimbachschloss", note: "aktuell geschlossen", status: "erreicht", result: "21:15 Anruf – erreicht, kein Hinweis" },
+  { name: "Watzmannhaus", status: "offen", result: "20:55 Anruf – keine Antwort" },
+  { name: "Wimbachgrieshütte", status: "offen", result: "21:02 Anruf – keine Antwort" },
+  { name: "Blaueishütte", status: "offen", result: "21:05 Anruf – keine Antwort" },
+  { name: "Kührointalm", status: "erreicht", result: "21:07 Anruf – erreicht, kein Hinweis" },
+  { name: "Wimbachschloss", status: "erreicht", result: "21:15 Anruf – erreicht, kein Hinweis" },
 ]
-
-export type Person = { name: string; initials: string; detail: string; phone: string }
 
 export const MISSION = {
   title: "Vermisstensuche",
   number: "BW-RAM 2026-117",
   lastContact: new Date(2026, 10, 27, 6, 40),
   lastContactText: "WhatsApp an die Mutter aus dem Zug",
-  alarmedBy: { name: "Wagner, Rudolf", initials: "WR", detail: "Leiter der alpinen Polizeieinsatzgruppe", phone: "+49 169 1234567" } as Person,
+  alarmedBy: AEG_LEAD,
   reporter: { name: "Koch, Renate (59)", initials: "KR", detail: "Mutter eines der Vermissten", phone: "+49 185 1234567" } as Person,
   persons: [
     { name: "Koch, Martin (34)", initials: "KM", detail: "Sohn der Melderin", phone: "+49 178 1234567" },
@@ -227,11 +250,11 @@ export type Rescuer = { name: string; quals: string[] }
 
 /** Text im Tooltip zum Statuspunkt */
 export const replyText = (status: AlarmStatus, reply?: string) =>
-  status === "alarmiert" ? "Alarmiert; noch keine Rückmeldung" : status === "abgesagt" ? "Abgesagt" : reply ? `Kommt; ${reply}` : "Kommt"
+  status === "alarmiert" ? "Alarmiert. Noch keine Rückmeldung" : status === "abgesagt" ? "Abgesagt" : reply ? `Kommt ${reply}` : "Kommt"
 
 export type DutyMember = Rescuer & {
   status: AlarmStatus
-  /** Rückmeldung „Kommt; …“ wie in Figma „Einsatzfenster/ Kräfte V3“ */
+  /** Rückmeldung „Kommt …“ wie in Figma „Einsatzfenster/ Kräfte V3“ */
   reply?: string
   /** Standort über die Smartphone-App (Beispielposition auf der Anfahrt) */
   position?: LngLat
@@ -287,29 +310,72 @@ export const MEMBERS: Rescuer[] = [
   { name: "Ziegler, Lennart", quals: ["BA", "BR"] },
 ]
 
-export type Means = { name: string; detail: string; state: string }
+export type VehicleKind = "bus" | "pinzgauer" | "gelaende" | "kommando" | "drohne" | "anhaenger"
+export type Means = {
+  name: string
+  detail: string
+  state: string
+  /** Illustration in der Liste */
+  kind: VehicleKind
+  /** Eingeteilte Person aus der Dienstmannschaft, Funkrufname und Nummer (Beispieldaten) */
+  driver: { role: string; name: string; radio: string; phone: string }
+}
+
+const driver = (name: string, radio: string, phone: string, role = "Fahrer*in") => ({ role, name, radio: `Bergwacht Ramsau ${radio}`, phone })
 
 export const MEANS: Means[] = [
-  { name: "BGW Ramsau 1/1", detail: "Transportwagen, 8 Sitze", state: "Wache" },
-  { name: "BGW Ramsau 7/2", detail: "Geländewagen mit Allrad", state: "Wache" },
-  { name: "BGW Ramsau 1/2", detail: "Geländewagen mit Allrad", state: "Wache" },
-  { name: "BGW Ramsau 1/3", detail: "Kommandofahrzeug", state: "Wache" },
-  { name: "Drohne", detail: "Pilot: E. Heinrich", state: "Wache" },
-  { name: "Tankanhänger", detail: "Treibstoff für Helikopter", state: "Wache" },
+  { name: "BGW Ramsau 1/1", detail: "Transportwagen, 8 Sitze", state: "Wache", kind: "bus", driver: driver("Anton Weber", "1/1", "+49 160 1234567") },
+  { name: "BGW Ramsau 7/2", detail: "Geländewagen mit Allrad", state: "Wache", kind: "pinzgauer", driver: driver("Annika Dreyer", "7/2", "+49 162 1234567") },
+  { name: "BGW Ramsau 1/2", detail: "Geländewagen mit Allrad", state: "Wache", kind: "gelaende", driver: driver("Leon Schneider", "1/2", "+49 163 1234567") },
+  { name: "BGW Ramsau 1/3", detail: "Kommandofahrzeug", state: "Wache", kind: "kommando", driver: driver("Andreas Punz", "1/3", "+49 170 1234567") },
+  { name: "Drohne", detail: "Drohne", state: "Wache", kind: "drohne", driver: driver("Erik Heinrich", "Drohne", "+49 171 1234567", "Pilot*in") },
+  { name: "Tankanhänger", detail: "Treibstoff für Helikopter", state: "Wache", kind: "anhaenger", driver: driver("Anna Beckmann", "Anhänger", "+49 177 1234567") },
 ]
+/** Fahrzeuge, deren Standort die Ebene „Retter-Standorte“ zeigt */
+export const isVehicle = (m: Means) => m.kind !== "drohne" && m.kind !== "anhaenger"
+
+/* ------------------------------------------------------- Nachalarmierung */
+
+/** Textbausteine der SMS; die mit „an“ stehen beim Öffnen schon im Text */
+export const SMS_BLOCKS: { label: string; text: string }[] = [
+  { label: "Einsatz", text: "Vermisstensuche im Watzmann-Gebiet, 2 Personen." },
+  { label: "Treffpunkt Wache", text: "Treffpunkt: Bergrettungswache Ramsau." },
+  { label: "Rückmeldung", text: "Bitte mit Ja oder Nein antworten." },
+  { label: "Ankunftszeit", text: "Bitte Ankunftszeit mitteilen." },
+  { label: "Nachtsuche", text: "Ausrüstung für Nachtsuche mitbringen." },
+]
+
+/** Antworten auf die SMS (simuliert); wer fehlt, hat noch nicht geantwortet */
+export const SMS_REPLIES: Record<string, { status: AlarmStatus; reply?: string; text: string }> = {
+  "Bachmann, Noah": { status: "komme", reply: "in 20 Minuten", text: "Ja, bin in 20 Minuten da." },
+  "Barth, Mara": { status: "komme", reply: "in 15 Minuten", text: "Ja, 15 Minuten." },
+  "Bayer, Moris": { status: "abgesagt", text: "Nein, bin nicht in der Nähe." },
+  "Braun, Christofer": { status: "komme", reply: "in 30 Minuten", text: "Ja, brauche 30 Minuten." },
+  "Fink, Anne": { status: "komme", reply: "in 10 Minuten", text: "Ja, bin in 10 Minuten da." },
+  "Franke, Gerald": { status: "komme", text: "Ja." },
+  "Koch, Rafael": { status: "komme", reply: "in 25 Minuten", text: "Ja, in 25 Minuten." },
+  "Kraft, Tanja": { status: "abgesagt", text: "Nein, bin krank." },
+  "Meier, Jürgen": { status: "komme", reply: "in 20 Minuten", text: "Ja, 20 Minuten." },
+  "Roth, Konrad": { status: "komme", reply: "in 15 Minuten", text: "Ja, bin in 15 Minuten da." },
+  "Scherer, Maribell": { status: "komme", reply: "in 20 Minuten", text: "Ja, in 20 Minuten." },
+  "Schilling, Jacob": { status: "abgesagt", text: "Nein, heute nicht möglich." },
+  "Schreiber, Marlon": { status: "komme", reply: "in 30 Minuten", text: "Ja, in 30 Minuten." },
+  "Schulze, Paskal": { status: "komme", text: "Ja, fahre los." },
+  "Vogt, Christina": { status: "komme", reply: "in 15 Minuten", text: "Ja, 15 Minuten." },
+}
 
 /* ------------------------------------------------------------- Verlauf */
 
 const REPORTER_FACT = { label: "Melder", value: [`${MISSION.reporter.name}, Mutter`, MISSION.reporter.phone] }
 
-/** Angaben zum Einsatz, die unter jeder Meldung stehen */
+/** Angaben zum Einsatz, gehören zur Meldung der ILS */
 export const MISSION_FACTS: EventDetail["facts"] = missingPersonAlarm.facts.map((f) => (f.label === "Melder" ? REPORTER_FACT : f))
 
-/** Auslösende Meldung der ILS (Button „Einsatz öffnen“) */
+/** Auslösende Meldung der ILS (Button „Einsatzdetails“) */
 export const ALARM_EVENT: DayEvent = {
   time: "21:48",
   text: "Nachalarmierung ILS: Vermisste Person",
-  detail: { title: missingPersonAlarm.type, message: missingPersonAlarm.message, facts: [] },
+  detail: { title: missingPersonAlarm.type, message: missingPersonAlarm.message, facts: MISSION_FACTS },
 }
 
 /** Vorgeschichte vor der Alarmierung (Polizei / Angehörige) */
@@ -321,7 +387,11 @@ export const HISTORY: DayEvent[] = [
       title: "Hütten nicht erreicht",
       source: "Alpine Einsatzgruppe Polizei",
       message: "Anrufe bei den Hütten entlang der Route: Watzmannhaus, Wimbachgrieshütte und Blaueishütte haben nicht geantwortet.",
-      facts: [{ label: "Anrufe", value: HUTS.slice(0, 3).map((h) => `${h.name}, ${h.result.replace(" Anruf –", " Uhr,")}`) }],
+      summary: true,
+      facts: [
+        { label: "Nicht erreicht", value: HUTS.slice(0, 3).map((h) => `${h.name}, ${h.result.replace(" Anruf –", " Uhr,")}`) },
+        { label: "Später erreicht", value: HUTS.slice(3).map((h) => `${h.name}, ${h.result.replace(" Anruf –", " Uhr,")}`) },
+      ],
     },
   },
   {
@@ -331,7 +401,12 @@ export const HISTORY: DayEvent[] = [
       title: "Übernahme durch die AEG",
       source: "Alpine Einsatzgruppe Polizei",
       message: "Die Alpine Einsatzgruppe der Polizei übernimmt die Suche und ruft die Hütten entlang der vermuteten Route an.",
-      facts: [{ label: "Kontakt", value: [`${MISSION.alarmedBy.name}, ${MISSION.alarmedBy.detail}`, MISSION.alarmedBy.phone] }],
+      summary: true,
+      facts: [
+        { label: "Kontakt", value: [`${MISSION.alarmedBy.name}, ${MISSION.alarmedBy.detail}`, MISSION.alarmedBy.phone] },
+        { label: "Hütten", value: HUTS.map((h) => h.name) },
+        { label: "Abgesucht", value: SEARCHED_AREAS.map((a) => `${a.name}, ${a.time} Uhr`) },
+      ],
     },
   },
   {
@@ -341,7 +416,13 @@ export const HISTORY: DayEvent[] = [
       title: "Vermisstenmeldung",
       source: "Polizei",
       message: "Die Mutter meldet ihren Sohn (34) und seine Freundin als vermisst. Beide sind von der Watzmann-Überschreitung nicht zurückgekehrt.",
-      facts: [{ label: "Vermisste", value: MISSION.persons.map((p) => `${p.name}, ${p.phone}`) }],
+      summary: true,
+      facts: [
+        { label: "Melderin", value: [MISSION.reporter.name, MISSION.reporter.phone] },
+        { label: "Vermisste", value: MISSION.persons.map((p) => `${p.name}, ${p.phone}`) },
+        { label: "Geplante Tour", value: [MISSION.tour, "Genaue Route nicht bekannt"] },
+        { label: "Anreise", value: MISSION.arrival },
+      ],
     },
   },
   {
@@ -351,7 +432,12 @@ export const HISTORY: DayEvent[] = [
       title: "Letzter Kontakt",
       source: "Angabe der Melderin",
       message: "Letzte Nachricht des Sohnes per WhatsApp an die Mutter, geschrieben aus dem Zug nach Berchtesgaden.",
-      facts: [{ label: "Anreise", value: MISSION.arrival }],
+      summary: true,
+      facts: [
+        { label: "Von", value: [MISSION.persons[0].name, MISSION.persons[0].phone] },
+        { label: "An", value: [MISSION.reporter.name, MISSION.reporter.phone] },
+        { label: "Anreise", value: MISSION.arrival },
+      ],
     },
   },
 ]

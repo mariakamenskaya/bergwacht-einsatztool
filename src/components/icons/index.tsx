@@ -108,7 +108,7 @@ export function EditIcon(p: IconProps) {
   )
 }
 
-/** Carbon 12: caret--down (Figma „Popover · Kartenebenen“) */
+/** Carbon 12: caret--down (Figma „Popover Kartenebenen“) */
 export function CaretDownIcon(p: IconProps) {
   return (
     <svg {...base({ size: 12, ...p }, "0 0 12 12")}>

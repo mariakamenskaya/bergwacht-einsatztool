@@ -154,3 +154,11 @@
     @apply font-sans;
     }
 }
+
+/* Karte: abgesuchte Flächen überfahren, alle anderen Marker treten zurück. MapLibre setzt die Deckkraft selbst am Element, daher !important */
+.map-spotlight .maplibregl-marker:not([data-area]) {
+  opacity: 0.25 !important;
+}
+.maplibregl-marker {
+  transition: opacity 200ms;
+}

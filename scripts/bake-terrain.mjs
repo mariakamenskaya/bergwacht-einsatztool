@@ -119,7 +119,7 @@ await writeFile(
   ),
 )
 
-// --- Analyse-Raster für Erreichbarkeit (größerer Ausschnitt, inkl. Berchtesgaden Hbf & Blaueishütte) ---
+// --- Höhenraster für die Höhenangabe im Steckbrief (größerer Ausschnitt, inkl. Berchtesgaden Hbf & Blaueishütte) ---
 {
   const A_CENTER = { lat: 47.586, lon: 12.94 }
   const A_HALF = 7200

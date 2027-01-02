@@ -114,7 +114,7 @@ export function AlarmDialog({ alarm, receivedAt, open, onOpenMission, onCallEnde
                 ) : (
                   <>
                     <span className="mr-2 inline-block size-1.5 rounded-full bg-status-2 align-middle" />
-                    {alarm.callback.name} · {fmtDuration(elapsed)}
+                    {alarm.callback.name}<span className="ml-2 text-muted-foreground">{fmtDuration(elapsed)}</span>
                   </>
                 )}
               </span>

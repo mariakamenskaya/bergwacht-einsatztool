@@ -10,9 +10,19 @@ export type EventDetail = {
   source?: string
   message: string
   facts: { label: string; value: string | string[]; muted?: boolean }[]
+  /** Zusammenfassung statt Wortlaut: ohne Anführungszeichen, im Protokoll nicht wiederholt */
+  summary?: boolean
 }
 
-export type DayEvent = { time: string; text: string; detail?: EventDetail }
+export type DayEvent = {
+  time: string
+  text: string
+  detail?: EventDetail
+  /** Wer den Eintrag ausgelöst hat, für das Einsatzprotokoll */
+  source?: string
+  /** Nur im Einsatzprotokoll, nicht in den Tagesereignissen und im Verlauf (z. B. einzelne Rückmeldungen) */
+  protocolOnly?: boolean
+}
 
 export const dayEvents: DayEvent[] = [
   { time: "21:40", text: "BGW Ramsau 7/2 → Status 2 (Wache)" },

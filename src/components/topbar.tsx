@@ -57,7 +57,7 @@ export function Topbar({ value, onChange }: Props) {
           <TooltipTrigger render={<Avatar className="size-8" />}>
             <AvatarFallback className="text-xs font-medium">AP</AvatarFallback>
           </TooltipTrigger>
-          <TooltipContent>Andreas Punz · Einsatzleiter</TooltipContent>
+          <TooltipContent>Andreas Punz, Einsatzleiter</TooltipContent>
         </Tooltip>
       </div>
     </header>

@@ -36,11 +36,11 @@ export function Dashboard({ onNavigate, events }: Props) {
       </div>
 
       <p className="pointer-events-none absolute right-4 bottom-3 text-[10px] text-muted-foreground/80 max-lg:hidden">
-        Luftbild © Bayerische Vermessungsverwaltung (DOP40, CC BY 4.0) · Gelände: AWS Terrain Tiles · Ziehen zum Drehen, Scrollen zum Zoomen
+        Luftbild © Bayerische Vermessungsverwaltung (DOP40, CC BY 4.0). Gelände: AWS Terrain Tiles. Ziehen zum Drehen, Scrollen zum Zoomen
       </p>
 
       <div className="pointer-events-none relative grid gap-4 p-4 md:max-lg:grid-cols-2 lg:h-full lg:grid-cols-[380px_1fr_284px]">
-        <FitHeight className="min-w-0 lg:h-full lg:min-h-0" innerClassName="gap-6 *:shrink-0 short-dash:gap-4">
+        <FitHeight min={0.9} className="min-w-0 lg:h-full lg:min-h-0" innerClassName="gap-6 *:shrink-0 short-dash:gap-4">
           <DayEventsCard events={events} />
           <AvailabilityCard onNavigate={onNavigate} />
         </FitHeight>
@@ -59,7 +59,7 @@ export function Dashboard({ onNavigate, events }: Props) {
           </div>
         </div>
 
-        <FitHeight className="min-w-0 lg:h-full lg:min-h-0" innerClassName="gap-4 *:shrink-0" origin="top right">
+        <FitHeight min={0.9} className="min-w-0 lg:h-full lg:min-h-0" innerClassName="gap-4 *:shrink-0" origin="top right">
           <WeatherCard asTable={weatherTable} setAsTable={setWeatherTable} />
           <DashboardCard title="Lawinenrisiko" meta="aktualisiert vor 1 min" contentClassName="-mt-1">
             <p className="text-xs text-muted-foreground">Keine Daten zu Lawinen</p>
@@ -91,11 +91,11 @@ function DayEventsCard({ events }: { events: DayEvent[] }) {
     <DashboardCard
       title="Tagesereignisse"
       meta={`Stand ${events[0].time}`}
-      className="gap-4 py-6 short-dash:gap-3 short-dash:py-4 [--card-spacing:--spacing(4)]"
-      contentClassName="pr-2"
+      className="gap-4 py-6 short-dash:py-5"
+      contentClassName="pr-3"
     >
-      <ScrollArea className={cn("pr-4", events.length > 9 && "h-[276px] short-dash:h-[228px]")}>
-        <ul className="flex flex-col gap-3 short-dash:gap-1.5">
+      <ScrollArea className={cn("pr-4", events.length > 9 && "h-[276px] short-dash:h-[240px]")}>
+        <ul className="flex flex-col gap-3 short-dash:gap-2">
           {events.map((e) => (
             <li key={e.time + e.text} className="flex items-center gap-3">
               <span className="w-7 shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
@@ -114,7 +114,7 @@ function DayEventsCard({ events }: { events: DayEvent[] }) {
 
 function AvailabilityCard({ onNavigate }: Pick<Props, "onNavigate">) {
   return (
-    <DashboardCard title="Verfügbarkeit" meta="aktualisiert vor 1 min" className="short-dash:gap-3 short-dash:py-4" contentClassName="flex flex-col gap-6 short-dash:gap-3">
+    <DashboardCard title="Verfügbarkeit" meta="aktualisiert vor 1 min" contentClassName="flex flex-col gap-6 short-dash:gap-4">
       <section className="flex flex-col gap-4 short-dash:gap-2">
         <SectionHead label="Einsatzkräfte" onOpen={() => onNavigate("kraefte")} />
         <StatusTiles s2={forces.status2} s6={forces.status6} unit="Einsatzkräfte" />
@@ -187,7 +187,7 @@ function StatusTile({ status, value, unit }: { status: 2 | 6; value: number; uni
         <span className="text-4xl leading-10 font-bold tabular-nums short-dash:text-2xl">{value}</span>
       </TooltipTrigger>
       <TooltipContent>
-        {value} {unit} · {STATUS_HINT[status]}
+        {value} {unit}: {STATUS_HINT[status]}
       </TooltipContent>
     </Tooltip>
   )
@@ -231,7 +231,7 @@ function HelicopterBar({ value }: { value: number }) {
           <span className="text-sm leading-5 font-semibold tabular-nums">{value} %</span>
         </div>
       </TooltipTrigger>
-      <TooltipContent>Luftrettung · Einsatzbereitschaft {value} %</TooltipContent>
+      <TooltipContent>Luftrettung: Einsatzbereitschaft {value} %</TooltipContent>
     </Tooltip>
   )
 }
@@ -374,12 +374,10 @@ function WeatherTable({ onPick, onClose }: { onPick: (i: number) => void; onClos
         </colgroup>
         <TableHeader className="bg-muted">
           <TableRow className="border-border hover:bg-transparent">
-            {["Station", "Höhe m", "Temp. °C", "Wind km/h", "Böen km/h", "Schnee cm"].map((h, i) => (
-              <TableHead
-                key={h}
-                className={cn("h-9 text-xs font-semibold text-muted-foreground", i === 1 ? "px-0" : "pr-0 pl-2")}
-              >
+            {[["Station"], ["Höhe", "m"], ["Temp.", "°C"], ["Wind", "km/h"], ["Böen", "km/h"], ["Schnee", "cm"]].map(([h, unit], i) => (
+              <TableHead key={h} className={cn("h-9 text-xs font-semibold", i === 1 ? "px-0" : "pr-0 pl-2")}>
                 {h}
+                {unit && <span className="text-muted-foreground"> {unit}</span>}
               </TableHead>
             ))}
           </TableRow>
